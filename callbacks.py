@@ -11,7 +11,7 @@ from layout import fileInfoCard, mode_icon, mrTableData
 from state import CalcCache, FileEntry, FileStore
 
 NO_UPDATE_14 = (no_update,) * 14
-NO_UPDATE_7 = (no_update,) * 7
+NO_UPDATE_8 = (no_update,) * 8
 
 
 def _error(message: str) -> tuple[str, dict]:
@@ -56,6 +56,7 @@ def handle_upload(
             FileEntry(filename=filename, data=csv_arr, nums=max_nums, orders=max_order)
         )
         order_data = csv_arr[h_back: h_back + matrix_size, order]
+        win_track = ld.winnerTrack(csv_arr, h_back, order)
         core = pipeline.compute_core(
             order_data, matrix_size, max_nums, track_num, deep_mode
         )
@@ -94,12 +95,12 @@ def handle_upload(
             props,
             orders_list,
             "1",
-            ld.setTrackList(track_num, max_nums, h_back),
+            ld.setTrackList(track_num, max_nums, h_back, win_track),
             str(track_num + 1),
             fileInfoCard(filename, matrix_max, max_order, max_nums, core.calc_time),
             matrix_max - h_back,
             matrix_size,
-            mrTableData(core.mr_table),
+            mrTableData(core.mr_table, win_track),
             error_text,
             error_style,
         )
@@ -113,25 +114,24 @@ def handle_recalc(
     _n_clicks: int | None,
     sel_order: str | None,
     hist_back: int | None,
-    _n_blur: int | None,
+    m_size: int | None,
     slider_val: float | None,
     sel_track: str | None,
     sorted_flag: bool | None,
     calc_f: bool | None,
     deep: int | None,
-    m_size: int | None,
     file_props: dict | None,
     store: FileStore,
     calc_cache: CalcCache,
 ) -> tuple:
     """Recalculate figures when any matrix parameter changes."""
     if not triggered_id or not file_props:
-        return NO_UPDATE_7
+        return NO_UPDATE_8
 
     entry = store.get(file_props.get("upload_id"))
     if entry is None:
         error_text, error_style = _error("Файл не найден, загрузите CSV заново")
-        return (no_update,) * 5 + (error_text, error_style)
+        return (no_update,) * 6 + (error_text, error_style)
 
     try:
         rows = entry.data.shape[0]
@@ -150,6 +150,7 @@ def handle_recalc(
 
         data = np.sort(entry.data, axis=1) if sorted_flag else entry.data
         order_data = data[h_back: h_back + m_size, order]
+        win_track = ld.winnerTrack(data, h_back, order)
 
         key = (
             file_props.get("upload_id"),
@@ -181,13 +182,14 @@ def handle_recalc(
             fileInfoCard(
                 entry.filename, rows, entry.orders, entry.nums, core.calc_time
             ),
-            mrTableData(core.mr_table),
+            mrTableData(core.mr_table, win_track),
+            ld.setTrackList(track_num, entry.nums, h_back, win_track),
             error_text,
             error_style,
         )
     except Exception as exc:
         error_text, error_style = _error(f"Ошибка пересчёта: {exc}")
-        return (no_update,) * 5 + (error_text, error_style)
+        return (no_update,) * 6 + (error_text, error_style)
 
 
 def handle_click(
@@ -275,7 +277,7 @@ def register_callbacks(app: Dash, store: FileStore, calc_cache: CalcCache) -> No
         Output("id-info-card", "children", allow_duplicate=True),
         Output("id-matrix-size", "max"),
         Output("id-matrix-size", "value"),
-        Output("id-mr-table", "data", allow_duplicate=True),
+        Output("id-mr-table", "children", allow_duplicate=True),
         Output("id-error", "children", allow_duplicate=True),
         Output("id-error", "style", allow_duplicate=True),
         Input("id-upload", "contents"),
@@ -292,19 +294,19 @@ def register_callbacks(app: Dash, store: FileStore, calc_cache: CalcCache) -> No
         Output("id-chances", "figure", allow_duplicate=True),
         Output("id-calc-store", "data", allow_duplicate=True),
         Output("id-info-card", "children", allow_duplicate=True),
-        Output("id-mr-table", "data", allow_duplicate=True),
+        Output("id-mr-table", "children", allow_duplicate=True),
+        Output("id-track-select", "data", allow_duplicate=True),
         Output("id-error", "children", allow_duplicate=True),
         Output("id-error", "style", allow_duplicate=True),
         Input("id-but-recalc", "n_clicks"),
         Input("id-order-select", "value"),
         Input("id-hist-back", "value"),
-        Input("id-matrix-size", "n_blur"),
+        Input("id-matrix-size", "value"),
         Input("id-slider-balance", "value"),
         Input("id-track-select", "value"),
         Input("id-switch-sort", "checked"),
         Input("id-switch-calc-matrix-f", "checked"),
         Input("id-markov-deep", "value"),
-        State("id-matrix-size", "value"),
         State("id-file-props-store", "data"),
         prevent_initial_call=True,
     )
@@ -312,13 +314,12 @@ def register_callbacks(app: Dash, store: FileStore, calc_cache: CalcCache) -> No
         n_clicks,
         sel_order,
         hist_back,
-        n_blur,
+        m_size,
         slider_val,
         sel_track,
         sorted_flag,
         calc_f,
         deep,
-        m_size,
         file_props,
     ):
         return handle_recalc(
@@ -326,13 +327,12 @@ def register_callbacks(app: Dash, store: FileStore, calc_cache: CalcCache) -> No
             n_clicks,
             sel_order,
             hist_back,
-            n_blur,
+            m_size,
             slider_val,
             sel_track,
             sorted_flag,
             calc_f,
             deep,
-            m_size,
             file_props,
             store,
             calc_cache,

@@ -91,9 +91,24 @@ def readFileContent(content: str, sorted: bool) -> tuple[np.ndarray, int, int]:
 
 # ── Track helpers ────────────────────────────────────────────────────────────
 
-def setTrackList(track_num: int, max_nums: int, hist_back: int) -> list[dict]:
-    """Build the track selector dropdown data list."""
-    return [{"label": f"Track {i + 1}", "value": str(i + 1)} for i in range(max_nums)]
+WIN_TRACK_ICON = "🏆"
+
+
+def setTrackList(
+    track_num: int,
+    max_nums: int,
+    hist_back: int,
+    win_track: int | None = None,
+) -> list[dict]:
+    """Build the track selector dropdown data list, marking the winner track."""
+    win = int(win_track) if win_track is not None else None
+    return [
+        {
+            "label": f"{WIN_TRACK_ICON} Track {i + 1}" if win == i + 1 else f"Track {i + 1}",
+            "value": str(i + 1),
+        }
+        for i in range(max_nums)
+    ]
 
 
 def autoSelectNextTrack(csv_data: np.ndarray, hist_back: int, order: int) -> int:
@@ -101,6 +116,24 @@ def autoSelectNextTrack(csv_data: np.ndarray, hist_back: int, order: int) -> int
     if hist_back > 0:
         return int(csv_data[hist_back - 1, order]) - 1
     return 0
+
+
+def winnerTrack(
+    csv_data: np.ndarray,
+    hist_back: int,
+    order: int,
+) -> int | None:
+    """Return the winner track: the value in row ``hist_back - 1`` (0-based).
+
+    That row is the last event of the history window, i.e. the track that
+    precedes the matrix.  Only defined for ``hist_back > 0``.
+    """
+    if hist_back <= 0:
+        return None
+    row = int(hist_back) - 1
+    if row >= csv_data.shape[0]:
+        return None
+    return int(csv_data[row, order])
 
 
 def uploadFileByName(

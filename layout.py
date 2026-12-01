@@ -63,14 +63,35 @@ def fileInfoCard(
     )
 
 
-def mrTableData(df: pd.DataFrame) -> dict:
-    """Convert the markers DataFrame into a dmc.Table data dict."""
-    head = ["track"] + [str(column) for column in df.columns]
-    body = [
-        [str(index)] + [str(value) for value in row]
-        for index, row in zip(df.index, df.values.tolist(), strict=True)
-    ]
-    return {"head": head, "body": body}
+def mrTableData(df: pd.DataFrame, win_track: int | None = None) -> list:
+    """Build the markers table as dmc.Table children.
+
+    Track numbers start at 1, matching the track selector.  The row of the
+    winner track (``win_track``, 1-based) is highlighted.
+    """
+    head = dmc.TableThead(
+        dmc.TableTr(
+            [dmc.TableTh("track")]
+            + [dmc.TableTh(str(column)) for column in df.columns]
+        )
+    )
+    win_index = int(win_track) - 1 if win_track is not None else None
+    rows = []
+    for index, row in zip(df.index, df.values.tolist(), strict=True):
+        cells = [str(int(index) + 1)] + [str(value) for value in row]
+        if win_index is not None and int(index) == win_index:
+            cells[0] = f"{ld.WIN_TRACK_ICON} {cells[0]}"
+            rows.append(
+                dmc.TableTr(
+                    [
+                        dmc.TableTd(cell, bg="violet.9", c="violet.1", fw=700)
+                        for cell in cells
+                    ]
+                )
+            )
+        else:
+            rows.append(dmc.TableTr([dmc.TableTd(cell) for cell in cells]))
+    return [head, dmc.TableTbody(rows)]
 
 
 def build_layout(
@@ -92,6 +113,7 @@ def build_layout(
     deep_mode: int,
     sorted_flag: bool,
     calc_time: float,
+    win_track: int | None = None,
 ) -> dmc.AppShell:
     """Build the full application layout."""
     order_selector = dmc.Select(
@@ -158,7 +180,7 @@ def build_layout(
     )
 
     track_selector = dmc.Select(
-        data=ld.setTrackList(track_num, max_nums, hist_back),
+        data=ld.setTrackList(track_num, max_nums, hist_back, win_track),
         value=str(track_num + 1),
         size="xs",
         w=130,
@@ -283,7 +305,7 @@ def build_layout(
         highlightOnHover=True,
         withTableBorder=True,
         withColumnBorders=True,
-        data=mrTableData(mr_table),
+        children=mrTableData(mr_table, win_track),
         verticalSpacing=1,
         horizontalSpacing=2,
         fz=10,
@@ -309,7 +331,7 @@ def build_layout(
     modal_3d = dmc.Modal(
         id="id-3d-modal",
         title="3D Surface",
-        size="xl",
+        size="100%",
         opened=False,
         children=[
             dcc.Graph(id="id-3d-graph", style={"height": "70vh"}),

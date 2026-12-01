@@ -104,6 +104,9 @@ def create_app() -> Dash:
                 deep_mode=config.STARTUP_DEEP_MODE,
                 sorted_flag=config.STARTUP_SORTED,
                 calc_time=core.calc_time,
+                win_track=ld.winnerTrack(
+                    file_data, config.STARTUP_HIST_BACK, config.STARTUP_ORDER
+                ),
             ),
         ],
         theme={"colorScheme": "dark"},

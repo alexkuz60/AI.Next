@@ -33,20 +33,20 @@ def test_upload_and_recalc() -> None:
         1,
         "1",
         1,
-        0,
+        5,
         0.5,
         "1",
         False,
         True,
         2,
-        5,
         props,
         store,
         cache,
     )
-    assert len(recalc) == 7
-    assert recalc[5] == ""
-    assert len(recalc[4]["body"]) == 12
+    assert len(recalc) == 8
+    assert recalc[6] == ""
+    assert len(recalc[4][1].children) == 12
+    assert [item["value"] for item in recalc[5]] == [str(i + 1) for i in range(12)]
 
     fig = cb.handle_click({"points": [{"curveNumber": 4, "y": 1}]}, 0.5, recalc[2], cache)
     assert len(fig.data) == 8
@@ -76,19 +76,18 @@ def test_recalc_missing_file() -> None:
         1,
         "1",
         1,
-        0,
+        5,
         0.5,
         "1",
         False,
         False,
         0,
-        5,
         {"upload_id": "missing"},
         store,
         cache,
     )
-    assert result[5] != ""
-    assert result[6]["display"] == "block"
+    assert result[6] != ""
+    assert result[7]["display"] == "block"
 
 
 def test_diff_mode_and_drawer() -> None:
