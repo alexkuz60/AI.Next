@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import dash_mantine_components as dmc
 import pandas as pd
 from dash import dcc
@@ -63,22 +65,32 @@ def fileInfoCard(
     )
 
 
-def mrTableData(df: pd.DataFrame, win_track: int | None = None) -> list:
+def mrTableData(
+    df: pd.DataFrame,
+    win_track: int | None = None,
+    track_max_deep: Sequence[int] | None = None,
+) -> list:
     """Build the markers table as dmc.Table children.
 
     Track numbers start at 1, matching the track selector.  The row of the
-    winner track (``win_track``, 1-based) is highlighted.
+    winner track (``win_track``, 1-based) is highlighted.  ``track_max_deep``
+    holds the maximum event depth of every track (0-based index).
     """
     head = dmc.TableThead(
         dmc.TableTr(
-            [dmc.TableTh("track")]
+            [dmc.TableTh("track"), dmc.TableTh("max deep")]
             + [dmc.TableTh(str(column)) for column in df.columns]
         )
     )
     win_index = int(win_track) - 1 if win_track is not None else None
     rows = []
     for index, row in zip(df.index, df.values.tolist(), strict=True):
-        cells = [str(int(index) + 1)] + [str(value) for value in row]
+        depth = (
+            ""
+            if track_max_deep is None
+            else str(int(track_max_deep[int(index)]))
+        )
+        cells = [str(int(index) + 1), depth] + [str(value) for value in row]
         if win_index is not None and int(index) == win_index:
             cells[0] = f"{ld.WIN_TRACK_ICON} {cells[0]}"
             rows.append(
@@ -114,6 +126,7 @@ def build_layout(
     sorted_flag: bool,
     calc_time: float,
     win_track: int | None = None,
+    track_max_deep: Sequence[int] | None = None,
 ) -> dmc.AppShell:
     """Build the full application layout."""
     order_selector = dmc.Select(
@@ -305,7 +318,7 @@ def build_layout(
         highlightOnHover=True,
         withTableBorder=True,
         withColumnBorders=True,
-        children=mrTableData(mr_table, win_track),
+        children=mrTableData(mr_table, win_track, track_max_deep),
         verticalSpacing=1,
         horizontalSpacing=2,
         fz=10,

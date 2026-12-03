@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -91,13 +92,37 @@ def drawDeepLevelWaves(
     return fig
 
 
-def drawChancesBar(chances: list[float], max_num: int, win_num: int) -> go.Figure:
-    """Горизонтальная гистограмма вероятностей треков."""
+def drawChancesBar(
+    chances: list[float],
+    max_num: int,
+    win_track: int | None = None,
+    other_win_tracks: Sequence[int] = (),
+) -> go.Figure:
+    """Горизонтальная гистограмма вероятностей треков.
+
+    ``win_track`` (0-based) рисуется белой линией, победители остальных
+    ордеров — приглушёнными жёлтыми линиями.
+    """
     prognosis = lc.chancesToPercentes(chances)
     nums = list(range(1, max_num + 1))
     fig = go.Figure(layout_template="plotly_dark")
 
-    fig.add_hline(y=win_num + 1)
+    for track in other_win_tracks:
+        fig.add_hline(
+            y=int(track) + 1,
+            line_color="rgba(255,214,102,0.5)",
+            line_width=1,
+            line_dash="dot",
+            layer="above",
+        )
+    if win_track is not None:
+        fig.add_hline(
+            y=int(win_track) + 1,
+            line_color="white",
+            line_width=2,
+            layer="above",
+        )
+
     fig.add_bar(
         x=prognosis,
         y=nums,

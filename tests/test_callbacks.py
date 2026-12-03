@@ -46,6 +46,9 @@ def test_upload_and_recalc() -> None:
     assert len(recalc) == 8
     assert recalc[6] == ""
     assert len(recalc[4][1].children) == 12
+    head = recalc[4][0].children.children
+    assert [cell.children for cell in head][:2] == ["track", "max deep"]
+    assert recalc[1].layout.shapes[-1].line.color == "white"
     assert [item["value"] for item in recalc[5]] == [str(i + 1) for i in range(12)]
 
     fig = cb.handle_click({"points": [{"curveNumber": 4, "y": 1}]}, 0.5, recalc[2], cache)

@@ -44,3 +44,17 @@ def test_deep_is_clamped(csv_4x20: np.ndarray) -> None:
     core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
     fig = pipeline.build_matrix_figure(core, [0.5, 0.5], 999)
     assert len(fig.data) == 7
+
+
+def test_track_max_deep_matches_sum_tracks(csv_4x20: np.ndarray) -> None:
+    core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
+    assert np.array_equal(core.track_max_deep, core.sum_tracks[-1, :])
+
+
+def test_chances_figure_follows_winner(csv_4x20: np.ndarray) -> None:
+    core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
+    fig0 = pipeline.build_chances_figure(core, 3, [7])
+    fig1 = pipeline.build_chances_figure(core, 9, [7])
+    assert fig0.to_json() != fig1.to_json()
+    assert [shape.y0 for shape in fig0.layout.shapes] == [8, 4]
+    assert [shape.y0 for shape in fig1.layout.shapes] == [8, 10]

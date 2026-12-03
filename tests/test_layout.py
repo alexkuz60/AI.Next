@@ -30,7 +30,7 @@ def _props(cell) -> dict:
 def test_mr_table_head() -> None:
     children = mrTableData(_table())
     head = children[0].children.children
-    assert [cell.children for cell in head] == ["track", "M0", "M1"]
+    assert [cell.children for cell in head] == ["track", "max deep", "M0", "M1"]
 
 
 def test_mr_table_numbering_starts_at_one() -> None:
@@ -41,16 +41,22 @@ def test_mr_table_numbering_starts_at_one() -> None:
 def test_mr_table_plain_rows() -> None:
     children = mrTableData(_table())
     rows = _rows(children)
-    assert _cells(rows[0]) == ["1", "[1]", ""]
-    assert _cells(rows[1]) == ["2", "", "[0]"]
-    assert _cells(rows[2]) == ["3", "[2]", ""]
+    assert _cells(rows[0]) == ["1", "", "[1]", ""]
+    assert _cells(rows[1]) == ["2", "", "", "[0]"]
+    assert _cells(rows[2]) == ["3", "", "[2]", ""]
+
+
+def test_mr_table_max_deep_column() -> None:
+    children = mrTableData(_table(), track_max_deep=[5, 0, 7])
+    rows = _rows(children)
+    assert [_cells(row)[1] for row in rows] == ["5", "0", "7"]
 
 
 def test_mr_table_highlights_winner_row() -> None:
     children = mrTableData(_table(), win_track=2)
     rows = _rows(children)
     winner = rows[1]
-    assert _cells(winner) == [f"{ld.WIN_TRACK_ICON} 2", "", "[0]"]
+    assert _cells(winner) == [f"{ld.WIN_TRACK_ICON} 2", "", "", "[0]"]
     assert all(_props(cell).get("bg") == "violet.9" for cell in winner.children)
     assert all(_props(cell).get("fw") == 700 for cell in winner.children)
     assert all("bg" not in _props(cell) for cell in rows[0].children)

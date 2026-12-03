@@ -57,3 +57,22 @@ def test_draw_chances_bar() -> None:
     fig = lg.drawChancesBar([1, 2, 3], 3, 1)
     assert len(fig.data) == 1
     assert list(fig.data[0].y) == [1, 2, 3]
+    shapes = fig.layout.shapes
+    assert len(shapes) == 1
+    assert shapes[0].line.color == "white"
+    assert shapes[0].y0 == 2
+
+
+def test_draw_chances_bar_other_winners() -> None:
+    fig = lg.drawChancesBar([1, 2, 3], 3, 1, [0, 2])
+    shapes = fig.layout.shapes
+    assert len(shapes) == 3
+    assert [shape.y0 for shape in shapes] == [1, 3, 2]
+    assert shapes[0].line.color == "rgba(255,214,102,0.5)"
+    assert shapes[1].line.color == "rgba(255,214,102,0.5)"
+    assert shapes[2].line.color == "white"
+
+
+def test_draw_chances_bar_without_winner() -> None:
+    fig = lg.drawChancesBar([1, 2, 3], 3)
+    assert len(fig.layout.shapes or ()) == 0

@@ -43,6 +43,16 @@ def create_app() -> Dash:
         config.STARTUP_DEEP_MODE,
     )
 
+    win_tracks = [
+        ld.winnerTrack(file_data, config.STARTUP_HIST_BACK, o) for o in range(max_order)
+    ]
+    win_track = win_tracks[config.STARTUP_ORDER]
+    other_win_tracks = [
+        track
+        for idx, track in enumerate(win_tracks)
+        if idx != config.STARTUP_ORDER and track is not None
+    ]
+
     calc_cache = CalcCache()
     calc_id = calc_cache.put(
         core,
@@ -63,6 +73,8 @@ def create_app() -> Dash:
         [0.5, 0.5],
         config.STARTUP_DEEP,
         config.STARTUP_DEEP_MODE,
+        win_track,
+        other_win_tracks,
     )
 
     file_props = {
@@ -104,9 +116,8 @@ def create_app() -> Dash:
                 deep_mode=config.STARTUP_DEEP_MODE,
                 sorted_flag=config.STARTUP_SORTED,
                 calc_time=core.calc_time,
-                win_track=ld.winnerTrack(
-                    file_data, config.STARTUP_HIST_BACK, config.STARTUP_ORDER
-                ),
+                win_track=win_track,
+                track_max_deep=core.track_max_deep,
             ),
         ],
         theme={"colorScheme": "dark"},

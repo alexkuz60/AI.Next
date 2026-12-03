@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -19,6 +20,7 @@ class CoreResult:
     calc_f: bool
     mark_tracks: np.ndarray
     sum_tracks: np.ndarray
+    track_max_deep: np.ndarray
     passport_h: np.ndarray
     tracks_points: list[np.ndarray]
     leap_points: list[np.ndarray]
@@ -70,6 +72,7 @@ def compute_core(
         calc_f=bool(calc_f),
         mark_tracks=mark_tracks,
         sum_tracks=sum_tracks,
+        track_max_deep=sum_tracks[-1, :],
         passport_h=passport_h,
         tracks_points=tracks_points,
         leap_points=leap_points,
@@ -114,9 +117,15 @@ def build_matrix_figure(
     )
 
 
-def build_chances_figure(core: CoreResult) -> object:
+def build_chances_figure(
+    core: CoreResult,
+    win_track: int | None = None,
+    other_win_tracks: Sequence[int] = (),
+) -> object:
     """Build the prognosis bar figure for a computed core."""
-    return lg.drawChancesBar(core.chances, core.max_nums, core.track_num)
+    return lg.drawChancesBar(
+        core.chances, core.max_nums, win_track, other_win_tracks
+    )
 
 
 def build_figures(
@@ -124,13 +133,15 @@ def build_figures(
     subplots_balance: list[float],
     deep: int,
     deep_mode: int | None = None,
+    win_track: int | None = None,
+    other_win_tracks: Sequence[int] = (),
 ) -> tuple[object, object]:
     """Build both figures for a computed core."""
     if deep_mode is not None and deep_mode != core.deep_mode:
         core = replace(core, deep_mode=deep_mode)
     return (
         build_matrix_figure(core, subplots_balance, deep),
-        build_chances_figure(core),
+        build_chances_figure(core, win_track, other_win_tracks),
     )
 
 
@@ -143,6 +154,8 @@ def calcAllDatas(
     subplots_balance: list[float] | None = None,
     calc_f: bool = False,
     deep: int = 0,
+    win_track: int | None = None,
+    other_win_tracks: Sequence[int] = (),
 ) -> tuple[object, object, dict, pd.DataFrame, float]:
     """Backward-compatible pipeline entry point used by tests and scripts."""
     core = compute_core(order_data, matrix_size, max_nums, track_num, deep_mode, calc_f)
@@ -151,6 +164,8 @@ def calcAllDatas(
         subplots_balance or [0.5, 0.5],
         deep,
         deep_mode,
+        win_track,
+        other_win_tracks,
     )
     levels_store = {
         "diff_waves": core.diff_waves,

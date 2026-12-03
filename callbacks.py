@@ -56,7 +56,15 @@ def handle_upload(
             FileEntry(filename=filename, data=csv_arr, nums=max_nums, orders=max_order)
         )
         order_data = csv_arr[h_back: h_back + matrix_size, order]
-        win_track = ld.winnerTrack(csv_arr, h_back, order)
+        win_tracks = [
+            ld.winnerTrack(csv_arr, h_back, o) for o in range(max_order)
+        ]
+        win_track = win_tracks[order]
+        other_win_tracks = [
+            track
+            for idx, track in enumerate(win_tracks)
+            if idx != order and track is not None
+        ]
         core = pipeline.compute_core(
             order_data, matrix_size, max_nums, track_num, deep_mode
         )
@@ -72,7 +80,7 @@ def handle_upload(
         )
         calc_id = calc_cache.put(core, key=key)
         fig_matrix, fig_chances = pipeline.build_figures(
-            core, [0.5, 0.5], deep, deep_mode
+            core, [0.5, 0.5], deep, deep_mode, win_track, other_win_tracks
         )
 
         props = {
@@ -100,7 +108,7 @@ def handle_upload(
             fileInfoCard(filename, matrix_max, max_order, max_nums, core.calc_time),
             matrix_max - h_back,
             matrix_size,
-            mrTableData(core.mr_table, win_track),
+            mrTableData(core.mr_table, win_track, core.track_max_deep),
             error_text,
             error_style,
         )
@@ -150,7 +158,15 @@ def handle_recalc(
 
         data = np.sort(entry.data, axis=1) if sorted_flag else entry.data
         order_data = data[h_back: h_back + m_size, order]
-        win_track = ld.winnerTrack(data, h_back, order)
+        win_tracks = [
+            ld.winnerTrack(data, h_back, o) for o in range(entry.orders)
+        ]
+        win_track = win_tracks[order]
+        other_win_tracks = [
+            track
+            for idx, track in enumerate(win_tracks)
+            if idx != order and track is not None
+        ]
 
         key = (
             file_props.get("upload_id"),
@@ -171,7 +187,7 @@ def handle_recalc(
 
         balance = min(1.0, max(0.1, float(slider_val or 0.5)))
         fig_matrix, fig_chances = pipeline.build_figures(
-            core, [1.0 - balance, balance], deep, deep_mode
+            core, [1.0 - balance, balance], deep, deep_mode, win_track, other_win_tracks
         )
 
         error_text, error_style = _ok()
@@ -182,7 +198,7 @@ def handle_recalc(
             fileInfoCard(
                 entry.filename, rows, entry.orders, entry.nums, core.calc_time
             ),
-            mrTableData(core.mr_table, win_track),
+            mrTableData(core.mr_table, win_track, core.track_max_deep),
             ld.setTrackList(track_num, entry.nums, h_back, win_track),
             error_text,
             error_style,
