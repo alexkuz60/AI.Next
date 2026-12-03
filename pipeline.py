@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
 
+import libcore as lc
 import libdatas as ld
 import libgraphs as lg
 
@@ -31,6 +32,7 @@ class CoreResult:
     levels_fft: dict[int, dict[str, np.ndarray]]
     chances: list[float]
     mr_table: pd.DataFrame
+    marker_occurrences: list[lc.MarkerOccurrence]
     matrix_h: np.ndarray
     matrix_f: np.ndarray | list
     calc_time: float
@@ -43,6 +45,7 @@ def compute_core(
     track_num: int,
     deep_mode: int,
     calc_f: bool = False,
+    marker_resolver: Callable[[np.ndarray], lc.MarkerRef] | None = None,
 ) -> CoreResult:
     """Compute all numeric data for one matrix window (no Plotly figures)."""
     start = time.perf_counter()
@@ -55,7 +58,9 @@ def compute_core(
     heatmap_leaps, leaps_zones = ld.calcLeapPoints(passport_h, leap_points)
     matrix_levels, diff_waves = ld.calcWavesForDeepLevels(passport_h, max_deep)
     levels_fft = ld.prepare_wave_fft_data(matrix_levels)
-    chances, mr_table = ld.matchPrognosis(diff_waves, matrix_levels, leaps_zones, max_nums)
+    prognosis = ld.matchPrognosis(
+        diff_waves, matrix_levels, leaps_zones, max_nums, marker_resolver
+    )
 
     matrix_h = np.where(passport_h == 0, np.nan, passport_h.astype(float)).T
     matrix_f = (
@@ -81,8 +86,9 @@ def compute_core(
         matrix_levels=matrix_levels,
         diff_waves=diff_waves,
         levels_fft=levels_fft,
-        chances=chances,
-        mr_table=mr_table,
+        chances=prognosis.chances,
+        mr_table=prognosis.mr_table,
+        marker_occurrences=prognosis.occurrences,
         matrix_h=matrix_h,
         matrix_f=matrix_f,
         calc_time=time.perf_counter() - start,

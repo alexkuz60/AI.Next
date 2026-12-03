@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import dash_mantine_components as dmc
 import numpy as np
+import pandas as pd
 from dash import Dash, Input, Output, State, ctx, no_update
 
+import analyze_markers as am
+import collect_markers
 import config
 import libdatas as ld
 import libgraphs as lg
 import pipeline
-from layout import fileInfoCard, mode_icon, mrTableData
+from layout import fileInfoCard, historyContent, mode_icon, mrTableData
+from markers_store import MarkerStore, archive_digest
 from state import CalcCache, FileEntry, FileStore
 
 NO_UPDATE_14 = (no_update,) * 14
@@ -29,6 +34,7 @@ def handle_upload(
     file_props: dict | None,
     store: FileStore,
     calc_cache: CalcCache,
+    marker_store: MarkerStore | None = None,
 ) -> tuple:
     """Parse an uploaded CSV, store it server-side and rebuild all figures."""
     if not contents or not filename:
@@ -66,8 +72,22 @@ def handle_upload(
             if idx != order and track is not None
         ]
         core = pipeline.compute_core(
-            order_data, matrix_size, max_nums, track_num, deep_mode
+            order_data,
+            matrix_size,
+            max_nums,
+            track_num,
+            deep_mode,
+            marker_resolver=marker_store.resolve if marker_store else None,
         )
+        if marker_store is not None:
+            marker_store.save_core(
+                core,
+                archive=filename,
+                archive_hash=archive_digest(csv_arr),
+                order_index=order,
+                hist_back=h_back,
+                win_track=win_track,
+            )
         key = (
             upload_id,
             order,
@@ -131,6 +151,7 @@ def handle_recalc(
     file_props: dict | None,
     store: FileStore,
     calc_cache: CalcCache,
+    marker_store: MarkerStore | None = None,
 ) -> tuple:
     """Recalculate figures when any matrix parameter changes."""
     if not triggered_id or not file_props:
@@ -181,9 +202,25 @@ def handle_recalc(
         core = calc_cache.find(key)
         if core is None:
             core = pipeline.compute_core(
-                order_data, m_size, entry.nums, track_num, deep_mode, bool(calc_f)
+                order_data,
+                m_size,
+                entry.nums,
+                track_num,
+                deep_mode,
+                bool(calc_f),
+                marker_resolver=marker_store.resolve if marker_store else None,
             )
         calc_id = calc_cache.put(core, key=key)
+
+        if marker_store is not None:
+            marker_store.save_core(
+                core,
+                archive=entry.filename,
+                archive_hash=archive_digest(data),
+                order_index=order,
+                hist_back=h_back,
+                win_track=win_track,
+            )
 
         balance = min(1.0, max(0.1, float(slider_val or 0.5)))
         fig_matrix, fig_chances = pipeline.build_figures(
@@ -278,7 +315,99 @@ def handle_close_3d(_n_clicks: int | None) -> bool:
     return False
 
 
-def register_callbacks(app: Dash, store: FileStore, calc_cache: CalcCache) -> None:
+def handle_history(
+    marker_store: MarkerStore | None,
+    order_value: str | None,
+    min_matrices: int | None,
+    bucket: int = 100,
+) -> list:
+    """Build the aggregated history tab from the marker database."""
+    if marker_store is None:
+        return [dmc.Alert("Хранилище маркеров недоступно", color="red")]
+
+    df = am.load_occurrences(marker_store)
+    summary = {
+        "matrices": marker_store.count_matrices(),
+        "markers": marker_store.count_markers(),
+        "occurrences": len(df),
+        "winners": int(df.loc[df["is_winner"] == 1, "matrix_id"].nunique())
+        if not df.empty
+        else 0,
+    }
+
+    if order_value not in (None, "all"):
+        df = df[df["order_index"] == int(order_value) - 1]
+
+    threshold = max(1, int(min_matrices or 1))
+    table = am.marker_table(df, threshold) if not df.empty else pd.DataFrame()
+    top = table.head(15)
+    fig_fav = lg.drawFavChart(top)
+
+    if top.empty:
+        fig_depth = lg.drawDepthChart(pd.DataFrame())
+    else:
+        best = top.iloc[0]
+        depth = am.depth_table(df, int(best["marker_id"]), bucket=bucket)
+        fig_depth = lg.drawDepthChart(depth, str(best["marker"]))
+
+    columns = [
+        "marker",
+        "matrices",
+        "winner_hits",
+        "winner_share",
+        "expected_share",
+        "excess",
+        "q_value",
+    ]
+    display = table.head(40)[columns] if not table.empty else pd.DataFrame(columns=columns)
+    return historyContent(summary, display, fig_fav, fig_depth)
+
+
+def handle_collect(
+    n_clicks: int | None,
+    matrix_hist: int | None,
+    m_size: int | None,
+    sel_order: str | None,
+    file_props: dict | None,
+    store: FileStore,
+    marker_store: MarkerStore | None,
+    min_matrices: int | None = None,
+) -> tuple:
+    """Collect ``matrix_hist`` matrices into the history database."""
+    if not n_clicks or not file_props or marker_store is None:
+        return no_update, no_update, no_update
+
+    entry = store.get(file_props.get("upload_id"))
+    if entry is None:
+        error_text, error_style = _error("Файл не найден, загрузите CSV заново")
+        return no_update, error_text, error_style
+
+    try:
+        order_index = int(sel_order or 1) - 1
+        count = max(1, int(matrix_hist or 1))
+        collect_markers.collect_array(
+            entry.data,
+            entry.filename,
+            order_index,
+            count,
+            1,
+            max(2, int(m_size or config.STARTUP_MATRIX_SIZE)),
+            marker_store,
+        )
+        children = handle_history(marker_store, "all", min_matrices)
+        error_text, error_style = _ok()
+        return children, error_text, error_style
+    except Exception as exc:
+        error_text, error_style = _error(f"Ошибка сбора истории: {exc}")
+        return no_update, error_text, error_style
+
+
+def register_callbacks(
+    app: Dash,
+    store: FileStore,
+    calc_cache: CalcCache,
+    marker_store: MarkerStore | None = None,
+) -> None:
     """Register all Dash callbacks on the application instance."""
 
     @app.callback(
@@ -303,7 +432,9 @@ def register_callbacks(app: Dash, store: FileStore, calc_cache: CalcCache) -> No
         prevent_initial_call=True,
     )
     def upload_file(contents, filename, sorted_flag, file_props):
-        return handle_upload(contents, filename, sorted_flag, file_props, store, calc_cache)
+        return handle_upload(
+            contents, filename, sorted_flag, file_props, store, calc_cache, marker_store
+        )
 
     @app.callback(
         Output("id-matrix", "figure", allow_duplicate=True),
@@ -352,6 +483,7 @@ def register_callbacks(app: Dash, store: FileStore, calc_cache: CalcCache) -> No
             file_props,
             store,
             calc_cache,
+            marker_store,
         )
 
     @app.callback(
@@ -402,3 +534,46 @@ def register_callbacks(app: Dash, store: FileStore, calc_cache: CalcCache) -> No
     )
     def close_3d_modal(n_clicks):
         return handle_close_3d(n_clicks)
+
+    @app.callback(
+        Output("id-history-content", "children"),
+        Output("id-error", "children", allow_duplicate=True),
+        Output("id-error", "style", allow_duplicate=True),
+        Input("id-but-collect", "n_clicks"),
+        Input("id-but-history-refresh", "n_clicks"),
+        Input("id-tabs", "value"),
+        Input("id-history-order", "value"),
+        Input("id-history-min", "value"),
+        State("id-matrix-hist", "value"),
+        State("id-matrix-size", "value"),
+        State("id-order-select", "value"),
+        State("id-file-props-store", "data"),
+        prevent_initial_call=True,
+    )
+    def update_history(
+        n_collect,
+        _n_refresh,
+        _tab,
+        order_value,
+        min_matrices,
+        matrix_hist,
+        m_size,
+        sel_order,
+        file_props,
+    ):
+        if ctx.triggered_id == "id-but-collect":
+            return handle_collect(
+                n_collect,
+                matrix_hist,
+                m_size,
+                sel_order,
+                file_props,
+                store,
+                marker_store,
+                min_matrices,
+            )
+        return (
+            handle_history(marker_store, order_value, min_matrices),
+            no_update,
+            no_update,
+        )

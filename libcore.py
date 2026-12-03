@@ -1,7 +1,34 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
+
+
+@dataclass(frozen=True, slots=True)
+class MarkerRef:
+    """Stable dictionary identity of a unique relation matrix."""
+
+    id: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class MarkerOccurrence:
+    """One marker hit at a track transition zone.
+
+    ``marker_id`` is the stable dictionary id when a resolver was supplied;
+    otherwise it is ``None`` and the marker only has a local name.
+    """
+
+    track: int
+    zone_pos: int
+    deep: int
+    marker_id: int | None
+    marker_name: str
+    matrix: tuple[tuple[int, int, int], tuple[int, int, int]]
+
 
 
 def matchDiffDeep(deep: int, deep_mode: int) -> int:

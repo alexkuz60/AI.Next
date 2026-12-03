@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import csv
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -329,17 +331,28 @@ def calcWavesForDeepLevels(passport: np.ndarray, max_deep: int) -> tuple[np.ndar
 
 # ── Prognosis ────────────────────────────────────────────────────────────────
 
+@dataclass(slots=True)
+class PrognosisResult:
+    """Chances, marker table and raw marker hits for one computed matrix."""
+
+    chances: list[float]
+    mr_table: pd.DataFrame
+    occurrences: list[lc.MarkerOccurrence]
+
+
 def matchPrognosis(
     diff_waves: np.ndarray,
     matrix_levels: np.ndarray,
     leaps_zones: list[np.ndarray],
     max_nums: int,
-) -> tuple[list[float], pd.DataFrame]:
+    marker_resolver: Callable[[np.ndarray], lc.MarkerRef] | None = None,
+) -> PrognosisResult:
     """Evaluate track chances based on wave relation patterns at transition zones."""
     chances: list[float] = []
     mr_list: list[np.ndarray] = []
     mr_index: dict[bytes, str] = {}
     mr_map: list[list[str]] = []
+    occurrences: list[lc.MarkerOccurrence] = []
 
     tracks_num = len(leaps_zones)
     max_deep = diff_waves.shape[1]
@@ -351,7 +364,7 @@ def matchPrognosis(
         signs_weight = 0
         mr_track_map: list[str] = []
 
-        for zone in track_zones:
+        for zone_pos, zone in enumerate(track_zones):
             if deep >= max_deep:
                 break
             x = int(zone)
@@ -368,8 +381,23 @@ def matchPrognosis(
                     np.array([cp, cc, cn]),
                     np.array([rp, rc, rn]),
                 )
-                mr_name = lc.add_matrix_if_not_exists(mr_list, mr, mr_index)
+                if marker_resolver is not None:
+                    ref = marker_resolver(mr)
+                    marker_id, mr_name = ref.id, ref.name
+                else:
+                    marker_id = None
+                    mr_name = lc.add_matrix_if_not_exists(mr_list, mr, mr_index)
                 mr_track_map.append(mr_name)
+                occurrences.append(
+                    lc.MarkerOccurrence(
+                        track=tr,
+                        zone_pos=zone_pos,
+                        deep=deep,
+                        marker_id=marker_id,
+                        marker_name=mr_name,
+                        matrix=tuple(tuple(int(v) for v in row) for row in mr),
+                    )
+                )
                 signs_weight += 1
 
             deep += 1
@@ -379,7 +407,7 @@ def matchPrognosis(
         mr_map.append(mr_track_map)
 
     mr_table = lc.make_markers_map_with_indices(mr_map, max_nums - 1)
-    return chances, mr_table
+    return PrognosisResult(chances=chances, mr_table=mr_table, occurrences=occurrences)
 
 
 # ── Inverse matrix ───────────────────────────────────────────────────────────

@@ -7,8 +7,9 @@ from dash_mantine_components import pre_render_color_scheme
 import config
 import libdatas as ld
 import pipeline
-from callbacks import register_callbacks
+from callbacks import handle_history, register_callbacks
 from layout import build_layout
+from markers_store import MarkerStore, archive_digest
 from state import CalcCache, FileEntry, FileStore
 
 
@@ -35,12 +36,14 @@ def create_app() -> Dash:
     )
 
     order_data = matrix_data[:, config.STARTUP_ORDER]
+    marker_store = MarkerStore()
     core = pipeline.compute_core(
         order_data,
         matrix_size,
         max_nums,
         track_num,
         config.STARTUP_DEEP_MODE,
+        marker_resolver=marker_store.resolve,
     )
 
     win_tracks = [
@@ -52,6 +55,15 @@ def create_app() -> Dash:
         for idx, track in enumerate(win_tracks)
         if idx != config.STARTUP_ORDER and track is not None
     ]
+
+    marker_store.save_core(
+        core,
+        archive=str(config.DEFAULT_CSV.relative_to(config.BASE_DIR)),
+        archive_hash=archive_digest(file_data),
+        order_index=config.STARTUP_ORDER,
+        hist_back=config.STARTUP_HIST_BACK,
+        win_track=win_track,
+    )
 
     calc_cache = CalcCache()
     calc_id = calc_cache.put(
@@ -87,6 +99,7 @@ def create_app() -> Dash:
         "sorted": config.STARTUP_SORTED,
     }
     calc_store = {"calc_id": calc_id, "track_num": track_num}
+    history_children = handle_history(marker_store, "all", 10)
 
     app = Dash(
         __name__,
@@ -116,6 +129,8 @@ def create_app() -> Dash:
                 deep_mode=config.STARTUP_DEEP_MODE,
                 sorted_flag=config.STARTUP_SORTED,
                 calc_time=core.calc_time,
+                matrix_hist=config.STARTUP_MATRIX_HIST,
+                history_children=history_children,
                 win_track=win_track,
                 track_max_deep=core.track_max_deep,
             ),
@@ -124,5 +139,5 @@ def create_app() -> Dash:
         forceColorScheme="dark",
     )
 
-    register_callbacks(app, store, calc_cache)
+    register_callbacks(app, store, calc_cache, marker_store)
     return app

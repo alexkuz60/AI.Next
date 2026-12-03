@@ -106,6 +106,76 @@ def mrTableData(
     return [head, dmc.TableTbody(rows)]
 
 
+def historyTable(df: pd.DataFrame) -> dmc.Table:
+    """Compact table of aggregated marker statistics."""
+    head = dmc.TableThead(
+        dmc.TableTr([dmc.TableTh(str(column)) for column in df.columns])
+    )
+    body = dmc.TableTbody(
+        [
+            dmc.TableTr([dmc.TableTd(str(value)) for value in row])
+            for row in df.values.tolist()
+        ]
+    )
+    return dmc.Table(
+        [head, body],
+        striped=True,
+        highlightOnHover=True,
+        withTableBorder=True,
+        withColumnBorders=True,
+        verticalSpacing=2,
+        horizontalSpacing=4,
+        fz=11,
+    )
+
+
+def kpiCard(label: str, value: str) -> dmc.Paper:
+    """Small summary card for the history tab."""
+    return dmc.Paper(
+        [
+            dmc.Text(label, size="xs", c="dimmed"),
+            dmc.Text(value, size="lg", fw=700),
+        ],
+        p="sm",
+        radius="md",
+        withBorder=True,
+    )
+
+
+def historyContent(
+    summary: dict,
+    marker_df: pd.DataFrame,
+    fig_fav: object,
+    fig_depth: object,
+) -> list:
+    """Build the history tab body: KPIs, favourability charts and marker table."""
+    cards = dmc.SimpleGrid(
+        cols=4,
+        spacing="sm",
+        children=[
+            kpiCard("Матриц в базе", str(summary.get("matrices", 0))),
+            kpiCard("Маркеров в словаре", str(summary.get("markers", 0))),
+            kpiCard("Вхождений", str(summary.get("occurrences", 0))),
+            kpiCard("Победителей размечено", str(summary.get("winners", 0))),
+        ],
+    )
+    return [
+        cards,
+        dmc.Grid(
+            [
+                dmc.GridCol(
+                    dcc.Loading(dcc.Graph(figure=fig_fav), type="circle"), span=6
+                ),
+                dmc.GridCol(
+                    dcc.Loading(dcc.Graph(figure=fig_depth), type="circle"), span=6
+                ),
+            ],
+            gutter="sm",
+        ),
+        dmc.Box(historyTable(marker_df), style={"overflowX": "auto"}),
+    ]
+
+
 def build_layout(
     *,
     file_props: dict,
@@ -125,6 +195,8 @@ def build_layout(
     deep_mode: int,
     sorted_flag: bool,
     calc_time: float,
+    matrix_hist: int = 100,
+    history_children: list | None = None,
     win_track: int | None = None,
     track_max_deep: Sequence[int] | None = None,
 ) -> dmc.AppShell:
@@ -169,6 +241,25 @@ def build_layout(
         leftSection=DashIconify(icon="ph:arrow-fat-lines-right-bold"),
         w=120,
         size="xs",
+    )
+
+    matrix_hist_input = dmc.NumberInput(
+        id="id-matrix-hist",
+        min=1,
+        max=max_size,
+        value=matrix_hist,
+        prefix="M-hist: ",
+        leftSection=DashIconify(icon="tabler:history"),
+        w=130,
+        size="xs",
+    )
+
+    but_collect = dmc.ActionIcon(
+        DashIconify(icon="tabler:database-plus"),
+        color="blue",
+        variant="filled",
+        n_clicks=0,
+        id="id-but-collect",
     )
 
     scan_deep = dmc.NumberInput(
@@ -292,6 +383,8 @@ def build_layout(
                                     history_back,
                                     scan_deep,
                                     matrix_size_input,
+                                    matrix_hist_input,
+                                    but_collect,
                                     track_selector,
                                     diff_mode_menu,
                                     switch_calc_matrix_f,
@@ -356,10 +449,8 @@ def build_layout(
         ],
     )
 
-    app_main = dmc.AppShellMain(
-        [
-            error_alert,
-            dmc.Grid(
+    matrix_panel = dmc.TabsPanel(
+        dmc.Grid(
                 [
                     dmc.GridCol(
                         [
@@ -408,14 +499,75 @@ def build_layout(
                 overflow="scroll",
                 gutter=5,
                 ml=5,
-                mt=45,
+                mt=8,
             ),
-            foot_drawer,
-            modal_3d,
-        ],
+        value="matrix",
     )
+
+    history_controls = dmc.Group(
+        [
+            dmc.Select(
+                id="id-history-order",
+                data=[{"label": "All orders", "value": "all"}]
+                + [
+                    {"label": f"Order {i + 1}", "value": str(i + 1)}
+                    for i in range(max_order)
+                ],
+                value="all",
+                size="xs",
+                w=140,
+                allowDeselect=False,
+            ),
+            dmc.NumberInput(
+                id="id-history-min",
+                min=1,
+                max=1000,
+                value=10,
+                prefix="Min matrices: ",
+                w=170,
+                size="xs",
+            ),
+            dmc.ActionIcon(
+                DashIconify(icon="tabler:refresh"),
+                n_clicks=0,
+                id="id-but-history-refresh",
+                variant="light",
+            ),
+        ],
+        gap="sm",
+    )
+
+    history_panel = dmc.TabsPanel(
+        dmc.Stack(
+            [
+                history_controls,
+                dmc.Box(history_children or [], id="id-history-content"),
+            ],
+            gap="sm",
+            pt="sm",
+        ),
+        value="history",
+    )
+
+    tabs = dmc.Tabs(
+        [
+            dmc.TabsList(
+                [
+                    dmc.TabsTab("Matrix", value="matrix"),
+                    dmc.TabsTab("History", value="history"),
+                ]
+            ),
+            matrix_panel,
+            history_panel,
+        ],
+        value="matrix",
+        id="id-tabs",
+        mt="xs",
+    )
+
+    app_main = dmc.AppShellMain([error_alert, tabs, foot_drawer, modal_3d])
 
     return dmc.AppShell(
         [app_header, app_main],
-        header={"height": "lg"},
+        header={"height": 80},
     )

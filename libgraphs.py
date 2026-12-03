@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
@@ -143,6 +144,104 @@ def drawChancesBar(
             spikemode="across",
         ),
         yaxis=dict(showgrid=True, tickvals=tickvals),
+        modebar=dict(
+            remove=[
+                "toimage", "pan", "select", "lasso",
+                "zoom", "zoomin", "zoomout", "logomark",
+            ]
+        ),
+    )
+    return fig
+
+
+def drawFavChart(df: pd.DataFrame, top: int = 15) -> go.Figure:
+    """Гистограмма благоприятности: превышение доли победителя над ожиданием."""
+    fig = go.Figure(layout_template="plotly_dark")
+    if df.empty:
+        fig.update_layout(
+            title="Нет данных для графика",
+            height=320,
+            margin=dict(t=50, l=10, r=10, b=10),
+        )
+        return fig
+
+    data = df.sort_values("excess", ascending=False).head(top).iloc[::-1]
+    fig.add_bar(
+        x=data["excess"],
+        y=data["marker"],
+        orientation="h",
+        marker_color=[
+            "rgba(255,99,99,0.85)" if value < 0 else "rgba(99,199,255,0.85)"
+            for value in data["excess"]
+        ],
+        customdata=list(
+            zip(
+                data["winner_share"],
+                data["expected_share"],
+                data["matrices"],
+                strict=True,
+            )
+        ),
+        hovertemplate=(
+            "%{y}<br>превышение: %{x:.2f} п.п.<br>"
+            "доля: %{customdata[0]:.2f}%<br>ожидание: %{customdata[1]:.2f}%<br>"
+            "матриц: %{customdata[2]}<extra></extra>"
+        ),
+    )
+    fig.add_vline(x=0, line_color="rgba(255,255,255,0.4)", line_width=1)
+    fig.update_layout(
+        title=dict(text="Благоприятность маркеров, п.п.", x=0.01, y=0.97),
+        height=max(320, len(data) * 22 + 90),
+        margin=dict(t=60, l=10, r=10, b=10),
+        xaxis=dict(title="п.п.", showgrid=True, zeroline=False),
+        yaxis=dict(showgrid=False),
+        bargap=0.25,
+        modebar=dict(
+            remove=[
+                "toimage", "pan", "select", "lasso",
+                "zoom", "zoomin", "zoomout", "logomark",
+            ]
+        ),
+    )
+    return fig
+
+
+def drawDepthChart(df: pd.DataFrame, marker: str = "") -> go.Figure:
+    """Доля победителя по глубинам истории для одного маркера."""
+    fig = go.Figure(layout_template="plotly_dark")
+    if df.empty:
+        fig.update_layout(
+            title="Нет данных по глубинам",
+            height=320,
+            margin=dict(t=50, l=10, r=10, b=10),
+        )
+        return fig
+
+    fig.add_scatter(
+        x=df["bucket"],
+        y=df["winner_share"],
+        mode="lines+markers",
+        name="доля победителя",
+        line=dict(color="rgba(99,199,255,1)", width=2),
+    )
+    fig.add_scatter(
+        x=df["bucket"],
+        y=df["expected_share"],
+        mode="lines",
+        name="ожидание",
+        line=dict(color="rgba(255,214,102,0.8)", width=1, dash="dot"),
+    )
+    fig.update_layout(
+        title=dict(
+            text=f"Глубины истории: {marker}" if marker else "Глубины истории",
+            x=0.01,
+            y=0.97,
+        ),
+        height=320,
+        margin=dict(t=60, l=10, r=10, b=10),
+        xaxis=dict(title="hist_back", showgrid=True),
+        yaxis=dict(title="%", showgrid=True),
+        legend=dict(orientation="h", yanchor="top", y=-0.2, x=0),
         modebar=dict(
             remove=[
                 "toimage", "pan", "select", "lasso",
