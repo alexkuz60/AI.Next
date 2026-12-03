@@ -48,6 +48,12 @@ def _parse_args() -> argparse.Namespace:
         choices=(0, 1, 2),
         help="фильтр по режиму глубины",
     )
+    parser.add_argument(
+        "--matrix-size",
+        type=int,
+        default=None,
+        help="фильтр по размеру окна матрицы",
+    )
     return parser.parse_args()
 
 
@@ -588,6 +594,8 @@ def main() -> None:
         df = df[df["sorted"] == 0]
     if args.deep_mode is not None:
         df = df[df["deep_mode"] == args.deep_mode]
+    if args.matrix_size is not None:
+        df = df[df["matrix_size"] == args.matrix_size]
     if df.empty:
         print("Нет данных под выбранные фильтры")
         return

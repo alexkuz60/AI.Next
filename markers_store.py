@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS runs (
     order_index INTEGER NOT NULL,
     hist_from INTEGER NOT NULL,
     hist_to INTEGER NOT NULL,
+    stride INTEGER NOT NULL DEFAULT 1,
     matrix_size INTEGER NOT NULL,
     max_nums INTEGER NOT NULL,
     orders INTEGER NOT NULL DEFAULT 0,
@@ -144,6 +145,11 @@ class MarkerStore:
         if "repeated" not in track_cols:
             self._conn.execute(
                 "ALTER TABLE matrix_tracks ADD COLUMN repeated INTEGER NOT NULL DEFAULT 0"
+            )
+        run_cols = {row["name"] for row in self._conn.execute("PRAGMA table_info(runs)")}
+        if "stride" not in run_cols:
+            self._conn.execute(
+                "ALTER TABLE runs ADD COLUMN stride INTEGER NOT NULL DEFAULT 1"
             )
         self._backfill_freq_class()
 
@@ -425,6 +431,7 @@ class MarkerStore:
         orders: int = 0,
         sorted_flag: bool = False,
         deep_mode: int = 0,
+        stride: int = 1,
     ) -> int:
         """Open a collection run and return its id."""
         with self._lock:
@@ -432,8 +439,8 @@ class MarkerStore:
                 """
                 INSERT INTO runs
                     (archive, archive_hash, order_index, hist_from, hist_to,
-                     matrix_size, max_nums, orders, sorted, deep_mode)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     matrix_size, max_nums, orders, sorted, deep_mode, stride)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     archive,
@@ -446,6 +453,7 @@ class MarkerStore:
                     int(orders),
                     int(bool(sorted_flag)),
                     int(deep_mode),
+                    int(stride),
                 ),
             )
             self._conn.commit()
@@ -495,6 +503,7 @@ class MarkerStore:
                 """
                 SELECT id, archive, order_index + 1 AS order_num,
                        hist_from, hist_to, matrix_size, sorted, deep_mode,
+                       stride,
                        matrices_saved, duration_sec, started_at, finished_at
                 FROM runs
                 ORDER BY id DESC

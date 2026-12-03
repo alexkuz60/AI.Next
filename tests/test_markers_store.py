@@ -268,6 +268,31 @@ def test_collect_records_run_and_sorted(tmp_path, csv_4x20: np.ndarray) -> None:
     store.close()
 
 
+def test_collect_stride_skips_depths(tmp_path, csv_4x20: np.ndarray) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    run = collect_markers.collect_array_with_run(
+        csv_4x20,
+        "4x20.csv",
+        0,
+        20,
+        1,
+        4,
+        store,
+        stride=5,
+    )
+    assert run.matrices_saved == 4
+    stats = store.run_stats()
+    assert stats["last"]["stride"] == 5
+    depths = [
+        row[0]
+        for row in store._conn.execute(
+            "SELECT hist_back FROM matrices ORDER BY hist_back"
+        )
+    ]
+    assert depths == [5, 10, 15, 20]
+    store.close()
+
+
 def test_clear_all(tmp_path, csv_4x20: np.ndarray) -> None:
     store = MarkerStore(tmp_path / "markers.db")
     collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 3, 1, 200, store)

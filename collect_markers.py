@@ -47,6 +47,12 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--stats", action="store_true")
     parser.add_argument(
+        "--stride",
+        type=int,
+        default=1,
+        help="шаг по hist_back; stride=matrix_size даёт неперекрывающиеся окна",
+    )
+    parser.add_argument(
         "--clear",
         action="store_true",
         help="полностью очистить базу перед выходом",
@@ -66,6 +72,7 @@ def collect_array_with_run(
     sorted_flag: bool = False,
     deep_mode: int = 0,
     orders: int | None = None,
+    stride: int = 1,
 ) -> CollectRun:
     """Compute and persist one matrix per history depth, return run totals."""
     if sorted_flag:
@@ -74,6 +81,7 @@ def collect_array_with_run(
     if not 0 <= order_index < data.shape[1]:
         raise ValueError(f"Ордер {order_index + 1} вне диапазона 1..{data.shape[1]}")
 
+    stride = max(1, int(stride))
     orders = int(orders or data.shape[1])
     max_nums = int(data.max())
     digest = archive_digest(data)
@@ -88,6 +96,7 @@ def collect_array_with_run(
         orders=orders,
         sorted_flag=sorted_flag,
         deep_mode=deep_mode,
+        stride=stride,
     )
     start = time.perf_counter()
 
@@ -95,6 +104,8 @@ def collect_array_with_run(
     saved = 0
     for hist_back in range(hist_from, hist_to - 1, step):
         if hist_back < 0 or hist_back > rows - 2:
+            continue
+        if hist_back % stride:
             continue
         m_size = min(int(matrix_size), rows - hist_back)
         if m_size < 2:
@@ -149,6 +160,7 @@ def collect_array(
     sorted_flag: bool = False,
     deep_mode: int = 0,
     orders: int | None = None,
+    stride: int = 1,
 ) -> int:
     """Compute and persist one matrix per history depth from an in-memory array."""
     return collect_array_with_run(
@@ -162,6 +174,7 @@ def collect_array(
         sorted_flag=sorted_flag,
         deep_mode=deep_mode,
         orders=orders,
+        stride=stride,
     ).matrices_saved
 
 
@@ -175,6 +188,7 @@ def collect_with_run(
     *,
     sorted_flag: bool = False,
     deep_mode: int = 0,
+    stride: int = 1,
 ) -> CollectRun:
     """Load a CSV and collect matrices, returning run totals."""
     data = ld._load_csv_as_array(str(csv_path))
@@ -191,6 +205,7 @@ def collect_with_run(
         store,
         sorted_flag=sorted_flag,
         deep_mode=deep_mode,
+        stride=stride,
     )
 
 
@@ -204,6 +219,7 @@ def collect(
     *,
     sorted_flag: bool = False,
     deep_mode: int = 0,
+    stride: int = 1,
 ) -> int:
     """Compute and persist one matrix per history depth, return the saved count."""
     return collect_with_run(
@@ -215,6 +231,7 @@ def collect(
         store,
         sorted_flag=sorted_flag,
         deep_mode=deep_mode,
+        stride=stride,
     ).matrices_saved
 
 
@@ -234,6 +251,7 @@ def main() -> None:
             store,
             sorted_flag=args.sorted,
             deep_mode=args.deep_mode,
+            stride=args.stride,
         )
         print(f"Сохранено матриц: {run.matrices_saved}")
         print(f"Время прогона: {run.duration_sec:.2f} сек")
