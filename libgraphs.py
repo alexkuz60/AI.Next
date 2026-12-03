@@ -100,7 +100,7 @@ def drawChancesBar(
 ) -> go.Figure:
     """Горизонтальная гистограмма вероятностей треков.
 
-    ``win_track`` (0-based) рисуется белой линией, победители остальных
+    ``win_track`` (номер трека, 1-based) рисуется белой линией, победители остальных
     ордеров — приглушёнными жёлтыми линиями.
     """
     prognosis = lc.chancesToPercentes(chances)
@@ -109,7 +109,7 @@ def drawChancesBar(
 
     for track in other_win_tracks:
         fig.add_hline(
-            y=int(track) + 1,
+            y=int(track),
             line_color="rgba(255,214,102,0.5)",
             line_width=1,
             line_dash="dot",
@@ -117,7 +117,7 @@ def drawChancesBar(
         )
     if win_track is not None:
         fig.add_hline(
-            y=int(win_track) + 1,
+            y=int(win_track),
             line_color="white",
             line_width=2,
             layer="above",

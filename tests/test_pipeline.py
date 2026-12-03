@@ -56,5 +56,27 @@ def test_chances_figure_follows_winner(csv_4x20: np.ndarray) -> None:
     fig0 = pipeline.build_chances_figure(core, 3, [7])
     fig1 = pipeline.build_chances_figure(core, 9, [7])
     assert fig0.to_json() != fig1.to_json()
-    assert [shape.y0 for shape in fig0.layout.shapes] == [8, 4]
-    assert [shape.y0 for shape in fig1.layout.shapes] == [8, 10]
+    assert [shape.y0 for shape in fig0.layout.shapes] == [7, 3]
+    assert [shape.y0 for shape in fig1.layout.shapes] == [7, 9]
+
+
+def test_chances_lines_match_archive_top_row(csv_4x20: np.ndarray) -> None:
+    import callbacks as cb
+    from state import CalcCache, FileEntry, FileStore
+
+    store, cache = FileStore(), CalcCache()
+    upload_id = store.put(
+        FileEntry(filename="4x20.csv", data=csv_4x20, nums=20, orders=4)
+    )
+    props = {"upload_id": upload_id, "nums": 20, "orders": 4, "deep_mode": 0}
+    top_row = [int(v) for v in csv_4x20[0]]
+    for order in range(4):
+        recalc = cb.handle_recalc(
+            "id-order-select", 1, str(order + 1), 1, 200, 0.5, "1",
+            False, False, 0, props, store, cache,
+        )
+        shapes = recalc[1].layout.shapes
+        assert shapes[-1].line.color == "white"
+        assert shapes[-1].y0 == top_row[order]
+        others = [top_row[o] for o in range(4) if o != order]
+        assert [shape.y0 for shape in shapes[:-1]] == others
