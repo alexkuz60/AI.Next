@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import comb
 
 import numpy as np
 import pandas as pd
@@ -29,6 +30,88 @@ class MarkerOccurrence:
     marker_name: str
     matrix: tuple[tuple[int, int, int], tuple[int, int, int]]
 
+
+FREQ_CLASSES = ("repeated", "very_frequent", "normal", "rare", "very_rare")
+
+
+def track_freq_class(track_len: int, matrix_size: int) -> str:
+    """Classify a track by its cycle length inside the matrix window.
+
+    ``track_len`` is the number of occurrences of the number in the window
+    (the track length at zero depth).  The average cycle is
+    ``matrix_size / track_len`` draws between appearances.
+    """
+    if matrix_size <= 0 or track_len <= 0:
+        return "very_rare"
+    cycle = matrix_size / track_len
+    if cycle <= 2:
+        return "repeated"
+    if cycle <= 10:
+        return "very_frequent"
+    if cycle <= 30:
+        return "normal"
+    if cycle <= 40:
+        return "rare"
+    return "very_rare"
+
+
+def winner_range(
+    order_index: int,
+    max_nums: int,
+    orders: int,
+    sorted_flag: bool,
+) -> tuple[int, int]:
+    """Allowed winner track range for an order (1-based, inclusive).
+
+    In a sorted row of ``orders`` distinct values from ``1..max_nums`` the
+    ``order_index``-th value (0-based) lies between ``order_index + 1`` and
+    ``max_nums - orders + order_index + 1``.
+    """
+    if not sorted_flag or orders <= 0:
+        return 1, int(max_nums)
+    lo = int(order_index) + 1
+    hi = int(max_nums) - int(orders) + int(order_index) + 1
+    return lo, hi
+
+
+def _comb(n: int, k: int) -> int:
+    """Binomial coefficient that returns 0 outside ``0 <= k <= n``."""
+    if k < 0 or n < 0 or k > n:
+        return 0
+    return comb(int(n), int(k))
+
+
+def winner_probabilities(
+    order_index: int,
+    max_nums: int,
+    orders: int,
+    sorted_flag: bool,
+) -> np.ndarray:
+    """Exact probability of every track (index 0..max_nums-1) being the winner.
+
+    Without sorting the winner is uniform.  With sorting the winner is the
+    ``order_index``-th order statistic of ``orders`` distinct values drawn from
+    ``1..max_nums``, so it is *not* uniform over its range: the first order is
+    biased towards small numbers.  The null model must use this distribution,
+    otherwise low tracks look artificially favourable.
+    """
+    max_nums = int(max_nums)
+    probs = np.zeros(max_nums, dtype=float)
+    if max_nums <= 0:
+        return probs
+    if not sorted_flag or orders <= 0:
+        probs[:] = 1.0 / max_nums
+        return probs
+
+    n = int(orders)
+    j = int(order_index)
+    total = _comb(max_nums, n)
+    if total <= 0:
+        probs[:] = 1.0 / max_nums
+        return probs
+    for k in range(1, max_nums + 1):
+        probs[k - 1] = _comb(k - 1, j) * _comb(max_nums - k, n - 1 - j) / total
+    return probs
 
 
 def matchDiffDeep(deep: int, deep_mode: int) -> int:

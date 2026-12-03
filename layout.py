@@ -142,24 +142,59 @@ def kpiCard(label: str, value: str) -> dmc.Paper:
     )
 
 
+def format_duration(seconds: float) -> str:
+    """Format a duration in seconds for the history KPI cards."""
+    seconds = float(seconds or 0)
+    if seconds < 60:
+        return f"{seconds:.1f} с"
+    minutes, rest = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{int(minutes)} мин {rest:.0f} с"
+    hours, minutes = divmod(int(minutes), 60)
+    return f"{hours} ч {minutes} мин"
+
+
+def _historySection(title: str, df: pd.DataFrame | None) -> dmc.Stack | None:
+    """Build one titled table section, or ``None`` when there is no data."""
+    if df is None or df.empty:
+        return None
+    return dmc.Stack(
+        [
+            dmc.Text(title, fw=700, size="sm"),
+            dmc.Box(historyTable(df), style={"overflowX": "auto"}),
+        ],
+        gap=4,
+    )
+
+
 def historyContent(
     summary: dict,
     marker_df: pd.DataFrame,
     fig_fav: object,
     fig_depth: object,
+    *,
+    freq_df: pd.DataFrame | None = None,
+    combo_df: pd.DataFrame | None = None,
+    deep_df: pd.DataFrame | None = None,
+    holdout_df: pd.DataFrame | None = None,
+    cross_df: pd.DataFrame | None = None,
+    robust_df: pd.DataFrame | None = None,
+    runs_df: pd.DataFrame | None = None,
 ) -> list:
-    """Build the history tab body: KPIs, favourability charts and marker table."""
+    """Build the history tab body: KPIs, charts, marker and check tables."""
     cards = dmc.SimpleGrid(
-        cols=4,
+        cols=6,
         spacing="sm",
         children=[
             kpiCard("Матриц в базе", str(summary.get("matrices", 0))),
             kpiCard("Маркеров в словаре", str(summary.get("markers", 0))),
             kpiCard("Вхождений", str(summary.get("occurrences", 0))),
             kpiCard("Победителей размечено", str(summary.get("winners", 0))),
+            kpiCard("Прогонов", str(summary.get("runs", 0))),
+            kpiCard("Общее время", format_duration(summary.get("total_sec", 0))),
         ],
     )
-    return [
+    sections = [
         cards,
         dmc.Grid(
             [
@@ -174,6 +209,19 @@ def historyContent(
         ),
         dmc.Box(historyTable(marker_df), style={"overflowX": "auto"}),
     ]
+    for title, table in (
+        ("Победители по признаку частотности", freq_df),
+        ("Комбинации частотностей по ордерам", combo_df),
+        ("Глубины события лучшего маркера", deep_df),
+        ("Hold-out: train / test", holdout_df),
+        ("Кросс-ордерная проверка", cross_df),
+        ("Устойчивость к sorted / deep_mode", robust_df),
+        ("Прогоны и время", runs_df),
+    ):
+        section = _historySection(title, table)
+        if section is not None:
+            sections.append(section)
+    return sections
 
 
 def build_layout(
@@ -260,6 +308,14 @@ def build_layout(
         variant="filled",
         n_clicks=0,
         id="id-but-collect",
+    )
+
+    but_clear_db = dmc.ActionIcon(
+        DashIconify(icon="tabler:trash"),
+        color="red",
+        variant="light",
+        n_clicks=0,
+        id="id-but-clear-db",
     )
 
     scan_deep = dmc.NumberInput(
@@ -385,6 +441,7 @@ def build_layout(
                                     matrix_size_input,
                                     matrix_hist_input,
                                     but_collect,
+                                    but_clear_db,
                                     track_selector,
                                     diff_mode_menu,
                                     switch_calc_matrix_f,
@@ -445,6 +502,26 @@ def build_layout(
                 [dmc.Button("Закрыть", id="id-3d-close", variant="light")],
                 justify="flex-end",
                 mt="sm",
+            ),
+        ],
+    )
+
+    modal_clear_db = dmc.Modal(
+        id="id-clear-db-modal",
+        title="Очистить базу?",
+        opened=False,
+        children=[
+            dmc.Text(
+                "Все матрицы, маркеры и прогоны будут удалены безвозвратно.",
+                size="sm",
+            ),
+            dmc.Group(
+                [
+                    dmc.Button("Отмена", id="id-but-clear-cancel", variant="light"),
+                    dmc.Button("Очистить", id="id-but-clear-confirm", color="red"),
+                ],
+                justify="flex-end",
+                mt="md",
             ),
         ],
     )
@@ -565,7 +642,7 @@ def build_layout(
         mt="xs",
     )
 
-    app_main = dmc.AppShellMain([error_alert, tabs, foot_drawer, modal_3d])
+    app_main = dmc.AppShellMain([error_alert, tabs, foot_drawer, modal_3d, modal_clear_db])
 
     return dmc.AppShell(
         [app_header, app_main],

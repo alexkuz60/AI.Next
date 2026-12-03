@@ -56,6 +56,13 @@ def create_app() -> Dash:
         if idx != config.STARTUP_ORDER and track is not None
     ]
 
+    repeated_track = (
+        win_track
+        if win_track is not None
+        and order_data.size
+        and int(order_data[0]) == win_track
+        else None
+    )
     marker_store.save_core(
         core,
         archive=str(config.DEFAULT_CSV.relative_to(config.BASE_DIR)),
@@ -63,6 +70,10 @@ def create_app() -> Dash:
         order_index=config.STARTUP_ORDER,
         hist_back=config.STARTUP_HIST_BACK,
         win_track=win_track,
+        sorted_flag=config.STARTUP_SORTED,
+        deep_mode=config.STARTUP_DEEP_MODE,
+        orders=max_order,
+        repeated_track=repeated_track,
     )
 
     calc_cache = CalcCache()

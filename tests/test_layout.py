@@ -3,7 +3,13 @@ from __future__ import annotations
 import pandas as pd
 
 import libdatas as ld
-from layout import mrTableData
+from layout import format_duration, mrTableData
+
+
+def test_format_duration() -> None:
+    assert format_duration(5) == "5.0 с"
+    assert format_duration(65) == "1 мин 5 с"
+    assert format_duration(3660) == "1 ч 1 мин"
 
 
 def _table() -> pd.DataFrame:

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
 import analyze_markers
 import callbacks
 import collect_markers
 import config
+import libcore as lc
 import libdatas as ld
 import pipeline
 from markers_store import MarkerStore, archive_digest
@@ -182,4 +184,121 @@ def test_handle_collect_writes_history(tmp_path, csv_4x20: np.ndarray) -> None:
     assert error_text == ""
     assert error_style == {"display": "none"}
     assert store.count_matrices() == 3
+    store.close()
+
+
+def test_track_freq_class() -> None:
+    assert lc.track_freq_class(0, 200) == "very_rare"
+    assert lc.track_freq_class(100, 200) == "repeated"
+    assert lc.track_freq_class(20, 200) == "very_frequent"
+    assert lc.track_freq_class(10, 200) == "normal"
+    assert lc.track_freq_class(6, 200) == "rare"
+    assert lc.track_freq_class(4, 200) == "very_rare"
+
+
+def test_winner_range_sorted() -> None:
+    assert lc.winner_range(0, 20, 4, False) == (1, 20)
+    assert lc.winner_range(0, 20, 4, True) == (1, 17)
+    assert lc.winner_range(3, 20, 4, True) == (4, 20)
+
+
+def test_winner_probabilities_sorted() -> None:
+    probs = lc.winner_probabilities(0, 20, 4, True)
+    assert abs(float(probs.sum()) - 1.0) < 1e-9
+    assert probs[0] > probs[16]
+    assert float(probs[17:].sum()) == 0.0
+    uniform = lc.winner_probabilities(0, 20, 4, False)
+    assert np.allclose(uniform, 1.0 / 20.0)
+
+
+def test_marker_table_uses_exact_sorted_null() -> None:
+    rows = []
+    for track in range(1, 18):
+        rows.append(
+            {
+                "matrix_id": 1,
+                "marker_id": 1,
+                "marker": "M0",
+                "track": track,
+                "zone_pos": 0,
+                "deep": 1,
+                "order_index": 0,
+                "hist_back": 1,
+                "matrix_size": 200,
+                "max_nums": 20,
+                "orders": 4,
+                "sorted": 1,
+                "deep_mode": 0,
+                "archive": "a.csv",
+                "is_winner": int(track == 1),
+                "freq_class": "normal",
+                "repeated": 0,
+                "track_len": 10,
+            }
+        )
+    table = analyze_markers.marker_table(pd.DataFrame(rows), 1)
+    assert table.loc[0, "expected_share"] == 100.0
+    assert table.loc[0, "winner_share"] == 100.0
+
+
+def test_collect_records_run_and_sorted(tmp_path, csv_4x20: np.ndarray) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    run = collect_markers.collect_array_with_run(
+        csv_4x20,
+        "4x20.csv",
+        0,
+        3,
+        1,
+        200,
+        store,
+        sorted_flag=True,
+        deep_mode=1,
+        orders=4,
+    )
+    assert run.matrices_saved == 3
+    assert run.duration_sec >= 0
+    stats = store.run_stats()
+    assert stats["runs"] == 1
+    assert stats["last"]["sorted"] == 1
+    assert stats["last"]["deep_mode"] == 1
+    df = analyze_markers.load_occurrences(store)
+    assert set(df["sorted"]) == {1}
+    assert set(df["deep_mode"]) == {1}
+    assert set(df["orders"]) == {4}
+    store.close()
+
+
+def test_clear_all(tmp_path, csv_4x20: np.ndarray) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 3, 1, 200, store)
+    assert store.count_matrices() == 3
+    store.clear_all()
+    assert store.count_matrices() == 0
+    assert store.count_markers() == 0
+    assert store.run_stats()["runs"] == 0
+    store.close()
+
+
+def test_handle_clear_db(tmp_path, csv_4x20: np.ndarray) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 3, 1, 200, store)
+    opened, children = callbacks.handle_clear_db(
+        1, None, "id-but-clear-confirm", store, 1
+    )
+    assert opened is False
+    assert children
+    assert store.count_matrices() == 0
+    store.close()
+
+
+def test_freq_and_holdout_tables(tmp_path, csv_4x20: np.ndarray) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 6, 1, 200, store)
+    df = analyze_markers.load_occurrences(store)
+    freq = analyze_markers.freq_table(df, 1)
+    assert not freq.empty
+    assert set(freq.columns) == {"order", "display_class", "matrices", "share"}
+    holdout = analyze_markers.holdout_table(df, 3, 1, 5)
+    assert not holdout.empty
+    assert "replicated" in holdout.columns
     store.close()

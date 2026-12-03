@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +12,15 @@ import config
 import libdatas as ld
 import pipeline
 from markers_store import MarkerStore, archive_digest
+
+
+@dataclass(slots=True)
+class CollectRun:
+    """Totals of one collection run."""
+
+    run_id: int
+    matrices_saved: int
+    duration_sec: float
 
 
 def _parse_args() -> argparse.Namespace:
@@ -22,11 +33,28 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--hist-to", type=int, default=1)
     parser.add_argument("--matrix-size", type=int, default=config.STARTUP_MATRIX_SIZE)
     parser.add_argument("--db", default=str(config.MARKERS_DB))
+    parser.add_argument(
+        "--sorted",
+        action="store_true",
+        help="сортировать каждую строку (ортогональный блок)",
+    )
+    parser.add_argument(
+        "--deep-mode",
+        type=int,
+        default=0,
+        choices=(0, 1, 2),
+        help="0=Stazis, 1=Deep Y, 2=Smart",
+    )
     parser.add_argument("--stats", action="store_true")
+    parser.add_argument(
+        "--clear",
+        action="store_true",
+        help="полностью очистить базу перед выходом",
+    )
     return parser.parse_args()
 
 
-def collect_array(
+def collect_array_with_run(
     data: np.ndarray,
     archive: str,
     order_index: int,
@@ -34,14 +62,34 @@ def collect_array(
     hist_to: int,
     matrix_size: int,
     store: MarkerStore,
-) -> int:
-    """Compute and persist one matrix per history depth from an in-memory array."""
+    *,
+    sorted_flag: bool = False,
+    deep_mode: int = 0,
+    orders: int | None = None,
+) -> CollectRun:
+    """Compute and persist one matrix per history depth, return run totals."""
+    if sorted_flag:
+        data = np.sort(data, axis=1)
     rows = data.shape[0]
     if not 0 <= order_index < data.shape[1]:
         raise ValueError(f"Ордер {order_index + 1} вне диапазона 1..{data.shape[1]}")
 
+    orders = int(orders or data.shape[1])
     max_nums = int(data.max())
     digest = archive_digest(data)
+    run_id = store.start_run(
+        archive=archive,
+        archive_hash=digest,
+        order_index=order_index,
+        hist_from=hist_from,
+        hist_to=hist_to,
+        matrix_size=matrix_size,
+        max_nums=max_nums,
+        orders=orders,
+        sorted_flag=sorted_flag,
+        deep_mode=deep_mode,
+    )
+    start = time.perf_counter()
 
     step = -1 if hist_from >= hist_to else 1
     saved = 0
@@ -54,12 +102,19 @@ def collect_array(
 
         order_data = data[hist_back: hist_back + m_size, order_index]
         win_track = ld.winnerTrack(data, hist_back, order_index)
+        repeated_track = (
+            win_track
+            if win_track is not None
+            and order_data.size
+            and int(order_data[0]) == win_track
+            else None
+        )
         core = pipeline.compute_core(
             order_data,
             m_size,
             max_nums,
             0,
-            config.STARTUP_DEEP_MODE,
+            deep_mode,
             marker_resolver=store.resolve,
         )
         store.save_core(
@@ -69,10 +124,74 @@ def collect_array(
             order_index=order_index,
             hist_back=hist_back,
             win_track=win_track,
+            run_id=run_id,
+            sorted_flag=sorted_flag,
+            deep_mode=deep_mode,
+            orders=orders,
+            repeated_track=repeated_track,
         )
         saved += 1
 
-    return saved
+    duration = time.perf_counter() - start
+    store.finish_run(run_id, saved, duration)
+    return CollectRun(run_id, saved, duration)
+
+
+def collect_array(
+    data: np.ndarray,
+    archive: str,
+    order_index: int,
+    hist_from: int,
+    hist_to: int,
+    matrix_size: int,
+    store: MarkerStore,
+    *,
+    sorted_flag: bool = False,
+    deep_mode: int = 0,
+    orders: int | None = None,
+) -> int:
+    """Compute and persist one matrix per history depth from an in-memory array."""
+    return collect_array_with_run(
+        data,
+        archive,
+        order_index,
+        hist_from,
+        hist_to,
+        matrix_size,
+        store,
+        sorted_flag=sorted_flag,
+        deep_mode=deep_mode,
+        orders=orders,
+    ).matrices_saved
+
+
+def collect_with_run(
+    csv_path: str | Path,
+    order: int,
+    hist_from: int,
+    hist_to: int,
+    matrix_size: int,
+    store: MarkerStore,
+    *,
+    sorted_flag: bool = False,
+    deep_mode: int = 0,
+) -> CollectRun:
+    """Load a CSV and collect matrices, returning run totals."""
+    data = ld._load_csv_as_array(str(csv_path))
+    archive = str(Path(csv_path))
+    with contextlib.suppress(ValueError):
+        archive = str(Path(csv_path).resolve().relative_to(config.BASE_DIR))
+    return collect_array_with_run(
+        data,
+        archive,
+        int(order) - 1,
+        hist_from,
+        hist_to,
+        matrix_size,
+        store,
+        sorted_flag=sorted_flag,
+        deep_mode=deep_mode,
+    )
 
 
 def collect(
@@ -82,35 +201,42 @@ def collect(
     hist_to: int,
     matrix_size: int,
     store: MarkerStore,
+    *,
+    sorted_flag: bool = False,
+    deep_mode: int = 0,
 ) -> int:
     """Compute and persist one matrix per history depth, return the saved count."""
-    data = ld._load_csv_as_array(str(csv_path))
-    archive = str(Path(csv_path))
-    with contextlib.suppress(ValueError):
-        archive = str(Path(csv_path).resolve().relative_to(config.BASE_DIR))
-    return collect_array(
-        data,
-        archive,
-        int(order) - 1,
+    return collect_with_run(
+        csv_path,
+        order,
         hist_from,
         hist_to,
         matrix_size,
         store,
-    )
+        sorted_flag=sorted_flag,
+        deep_mode=deep_mode,
+    ).matrices_saved
 
 
 def main() -> None:
     args = _parse_args()
     with MarkerStore(args.db) as store:
-        saved = collect(
+        if args.clear:
+            store.clear_all()
+            print("База очищена")
+            return
+        run = collect_with_run(
             args.csv,
             args.order,
             args.hist_from,
             args.hist_to,
             args.matrix_size,
             store,
+            sorted_flag=args.sorted,
+            deep_mode=args.deep_mode,
         )
-        print(f"Сохранено матриц: {saved}")
+        print(f"Сохранено матриц: {run.matrices_saved}")
+        print(f"Время прогона: {run.duration_sec:.2f} сек")
         print(f"Маркеров в словаре: {store.count_markers()}")
         print(f"Матриц в базе: {store.count_matrices()}")
         if args.stats:

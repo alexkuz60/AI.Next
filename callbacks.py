@@ -79,6 +79,13 @@ def handle_upload(
             deep_mode,
             marker_resolver=marker_store.resolve if marker_store else None,
         )
+        repeated_track = (
+            win_track
+            if win_track is not None
+            and order_data.size
+            and int(order_data[0]) == win_track
+            else None
+        )
         if marker_store is not None:
             marker_store.save_core(
                 core,
@@ -87,6 +94,10 @@ def handle_upload(
                 order_index=order,
                 hist_back=h_back,
                 win_track=win_track,
+                sorted_flag=bool(sorted_flag),
+                deep_mode=deep_mode,
+                orders=max_order,
+                repeated_track=repeated_track,
             )
         key = (
             upload_id,
@@ -212,6 +223,13 @@ def handle_recalc(
             )
         calc_id = calc_cache.put(core, key=key)
 
+        repeated_track = (
+            win_track
+            if win_track is not None
+            and order_data.size
+            and int(order_data[0]) == win_track
+            else None
+        )
         if marker_store is not None:
             marker_store.save_core(
                 core,
@@ -220,6 +238,10 @@ def handle_recalc(
                 order_index=order,
                 hist_back=h_back,
                 win_track=win_track,
+                sorted_flag=bool(sorted_flag),
+                deep_mode=deep_mode,
+                orders=entry.orders,
+                repeated_track=repeated_track,
             )
 
         balance = min(1.0, max(0.1, float(slider_val or 0.5)))
@@ -320,12 +342,14 @@ def handle_history(
     order_value: str | None,
     min_matrices: int | None,
     bucket: int = 100,
+    split_hist: int = 500,
 ) -> list:
     """Build the aggregated history tab from the marker database."""
     if marker_store is None:
         return [dmc.Alert("Хранилище маркеров недоступно", color="red")]
 
     df = am.load_occurrences(marker_store)
+    runs = marker_store.run_stats()
     summary = {
         "matrices": marker_store.count_matrices(),
         "markers": marker_store.count_markers(),
@@ -333,6 +357,9 @@ def handle_history(
         "winners": int(df.loc[df["is_winner"] == 1, "matrix_id"].nunique())
         if not df.empty
         else 0,
+        "runs": runs["runs"],
+        "total_sec": runs["total_sec"],
+        "last_sec": (runs["last"] or {}).get("duration_sec", 0.0),
     }
 
     if order_value not in (None, "all"):
@@ -345,10 +372,12 @@ def handle_history(
 
     if top.empty:
         fig_depth = lg.drawDepthChart(pd.DataFrame())
+        deep_df = pd.DataFrame()
     else:
         best = top.iloc[0]
         depth = am.depth_table(df, int(best["marker_id"]), bucket=bucket)
         fig_depth = lg.drawDepthChart(depth, str(best["marker"]))
+        deep_df = am.deep_table(df, int(best["marker_id"]), min_matrices=3)
 
     columns = [
         "marker",
@@ -360,7 +389,36 @@ def handle_history(
         "q_value",
     ]
     display = table.head(40)[columns] if not table.empty else pd.DataFrame(columns=columns)
-    return historyContent(summary, display, fig_fav, fig_depth)
+    freq_df = am.freq_table(df, 1) if not df.empty else pd.DataFrame()
+    combo_df = am.freq_combo_table(df) if not df.empty else pd.DataFrame()
+    holdout_df = (
+        am.holdout_table(df, split_hist, threshold, 15)
+        if not df.empty
+        else pd.DataFrame()
+    )
+    cross_df = (
+        am.cross_order_table(df, threshold, 5)
+        if not df.empty
+        else pd.DataFrame()
+    )
+    robust_df = (
+        am.robustness_table(df, threshold, 15)
+        if not df.empty
+        else pd.DataFrame()
+    )
+    return historyContent(
+        summary,
+        display,
+        fig_fav,
+        fig_depth,
+        freq_df=freq_df,
+        combo_df=combo_df,
+        deep_df=deep_df,
+        holdout_df=holdout_df,
+        cross_df=cross_df,
+        robust_df=robust_df,
+        runs_df=marker_store.runs_table(20),
+    )
 
 
 def handle_collect(
@@ -385,7 +443,7 @@ def handle_collect(
     try:
         order_index = int(sel_order or 1) - 1
         count = max(1, int(matrix_hist or 1))
-        collect_markers.collect_array(
+        collect_markers.collect_array_with_run(
             entry.data,
             entry.filename,
             order_index,
@@ -393,6 +451,9 @@ def handle_collect(
             1,
             max(2, int(m_size or config.STARTUP_MATRIX_SIZE)),
             marker_store,
+            sorted_flag=bool(file_props.get("sorted", False)),
+            deep_mode=int(file_props.get("deep_mode", 0)),
+            orders=entry.orders,
         )
         children = handle_history(marker_store, "all", min_matrices)
         error_text, error_style = _ok()
@@ -400,6 +461,22 @@ def handle_collect(
     except Exception as exc:
         error_text, error_style = _error(f"Ошибка сбора истории: {exc}")
         return no_update, error_text, error_style
+
+
+def handle_clear_db(
+    confirm_clicks: int | None,
+    cancel_clicks: int | None,
+    triggered_id: str | None,
+    marker_store: MarkerStore | None,
+    min_matrices: int | None = None,
+) -> tuple:
+    """Clear the marker database after confirmation."""
+    if triggered_id == "id-but-clear-confirm" and confirm_clicks:
+        if marker_store is not None:
+            marker_store.clear_all()
+            return False, handle_history(marker_store, "all", min_matrices)
+        return False, no_update
+    return False, no_update
 
 
 def register_callbacks(
@@ -576,4 +653,29 @@ def register_callbacks(
             handle_history(marker_store, order_value, min_matrices),
             no_update,
             no_update,
+        )
+
+    @app.callback(
+        Output("id-clear-db-modal", "opened"),
+        Input("id-but-clear-db", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def open_clear_db(n_clicks):
+        return bool(n_clicks)
+
+    @app.callback(
+        Output("id-clear-db-modal", "opened", allow_duplicate=True),
+        Output("id-history-content", "children", allow_duplicate=True),
+        Input("id-but-clear-confirm", "n_clicks"),
+        Input("id-but-clear-cancel", "n_clicks"),
+        State("id-history-min", "value"),
+        prevent_initial_call=True,
+    )
+    def clear_db(confirm_clicks, cancel_clicks, min_matrices):
+        return handle_clear_db(
+            confirm_clicks,
+            cancel_clicks,
+            ctx.triggered_id,
+            marker_store,
+            min_matrices,
         )

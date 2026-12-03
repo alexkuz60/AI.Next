@@ -18,6 +18,24 @@ if TYPE_CHECKING:
     from pipeline import CoreResult
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY,
+    archive TEXT NOT NULL,
+    archive_hash TEXT NOT NULL DEFAULT '',
+    order_index INTEGER NOT NULL,
+    hist_from INTEGER NOT NULL,
+    hist_to INTEGER NOT NULL,
+    matrix_size INTEGER NOT NULL,
+    max_nums INTEGER NOT NULL,
+    orders INTEGER NOT NULL DEFAULT 0,
+    sorted INTEGER NOT NULL DEFAULT 0,
+    deep_mode INTEGER NOT NULL DEFAULT 0,
+    matrices_saved INTEGER NOT NULL DEFAULT 0,
+    duration_sec REAL NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS markers (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
@@ -33,15 +51,20 @@ CREATE TABLE IF NOT EXISTS markers (
 
 CREATE TABLE IF NOT EXISTS matrices (
     id INTEGER PRIMARY KEY,
+    run_id INTEGER REFERENCES runs(id),
     archive TEXT NOT NULL,
     archive_hash TEXT NOT NULL DEFAULT '',
     order_index INTEGER NOT NULL,
     hist_back INTEGER NOT NULL,
     matrix_size INTEGER NOT NULL,
     max_nums INTEGER NOT NULL,
+    orders INTEGER NOT NULL DEFAULT 0,
+    sorted INTEGER NOT NULL DEFAULT 0,
+    deep_mode INTEGER NOT NULL DEFAULT 0,
     win_track INTEGER,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE (archive, archive_hash, order_index, hist_back, matrix_size, max_nums)
+    UNIQUE (archive, archive_hash, order_index, hist_back, matrix_size,
+            max_nums, sorted, deep_mode)
 );
 
 CREATE TABLE IF NOT EXISTS matrix_markers (
@@ -66,6 +89,8 @@ CREATE TABLE IF NOT EXISTS matrix_tracks (
     chance REAL NOT NULL,
     max_deep INTEGER NOT NULL,
     is_winner INTEGER NOT NULL DEFAULT 0,
+    freq_class TEXT NOT NULL DEFAULT '',
+    repeated INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (matrix_id, track)
 );
 """
@@ -97,8 +122,92 @@ class MarkerStore:
         self._conn.execute("PRAGMA foreign_keys = ON")
         with self._lock:
             self._conn.executescript(SCHEMA)
+            self._migrate()
             self._conn.commit()
         self._cache: dict[bytes, lc.MarkerRef] = {}
+
+    def _migrate(self) -> None:
+        """Bring an existing database up to the current schema."""
+        matrix_cols = {
+            row["name"] for row in self._conn.execute("PRAGMA table_info(matrices)")
+        }
+        if "sorted" not in matrix_cols:
+            self._rebuild_matrices()
+        track_cols = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(matrix_tracks)")
+        }
+        if "freq_class" not in track_cols:
+            self._conn.execute(
+                "ALTER TABLE matrix_tracks ADD COLUMN freq_class TEXT NOT NULL DEFAULT ''"
+            )
+        if "repeated" not in track_cols:
+            self._conn.execute(
+                "ALTER TABLE matrix_tracks ADD COLUMN repeated INTEGER NOT NULL DEFAULT 0"
+            )
+        self._backfill_freq_class()
+
+    def _backfill_freq_class(self) -> None:
+        """Fill ``freq_class`` for rows written before the column existed."""
+        rows = self._conn.execute(
+            """
+            SELECT mt.matrix_id, mt.track, mt.max_deep, mx.matrix_size
+            FROM matrix_tracks AS mt
+            JOIN matrices AS mx ON mx.id = mt.matrix_id
+            WHERE mt.freq_class = ''
+            """
+        ).fetchall()
+        if not rows:
+            return
+        updates = [
+            (
+                lc.track_freq_class(int(row["max_deep"]), int(row["matrix_size"])),
+                int(row["matrix_id"]),
+                int(row["track"]),
+            )
+            for row in rows
+        ]
+        self._conn.executemany(
+            "UPDATE matrix_tracks SET freq_class = ? WHERE matrix_id = ? AND track = ?",
+            updates,
+        )
+        self._conn.commit()
+
+    def _rebuild_matrices(self) -> None:
+        """Rebuild ``matrices`` to add variant columns and the new unique key."""
+        self._conn.commit()
+        self._conn.execute("PRAGMA foreign_keys = OFF")
+        self._conn.executescript(
+            """
+            CREATE TABLE matrices_new (
+                id INTEGER PRIMARY KEY,
+                run_id INTEGER REFERENCES runs(id),
+                archive TEXT NOT NULL,
+                archive_hash TEXT NOT NULL DEFAULT '',
+                order_index INTEGER NOT NULL,
+                hist_back INTEGER NOT NULL,
+                matrix_size INTEGER NOT NULL,
+                max_nums INTEGER NOT NULL,
+                orders INTEGER NOT NULL DEFAULT 0,
+                sorted INTEGER NOT NULL DEFAULT 0,
+                deep_mode INTEGER NOT NULL DEFAULT 0,
+                win_track INTEGER,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE (archive, archive_hash, order_index, hist_back,
+                        matrix_size, max_nums, sorted, deep_mode)
+            );
+            INSERT INTO matrices_new
+                (id, archive, archive_hash, order_index, hist_back, matrix_size,
+                 max_nums, win_track, created_at, orders, sorted, deep_mode)
+            SELECT id, archive, archive_hash, order_index, hist_back, matrix_size,
+                   max_nums, win_track, created_at, 0, 0, 0
+            FROM matrices;
+            DROP TABLE matrices;
+            ALTER TABLE matrices_new RENAME TO matrices;
+            """
+        )
+        self._conn.execute("PRAGMA foreign_keys = ON")
+        self._conn.commit()
 
     def close(self) -> None:
         with self._lock:
@@ -156,7 +265,11 @@ class MarkerStore:
         win_track: int | None = None,
         archive_hash: str = "",
         occurrences: Iterable[lc.MarkerOccurrence] = (),
-        track_stats: Sequence[tuple[int, float, int, int]] = (),
+        track_stats: Sequence[tuple] = (),
+        run_id: int | None = None,
+        sorted_flag: bool = False,
+        deep_mode: int = 0,
+        orders: int = 0,
     ) -> int:
         """Insert or refresh one computed matrix and its marker table."""
         occurrence_rows = []
@@ -171,25 +284,33 @@ class MarkerStore:
                     int(occ.deep),
                 )
             )
+        track_rows = _normalize_track_stats(track_stats)
+        sorted_value = int(bool(sorted_flag))
 
         with self._lock:
             self._conn.execute(
                 """
                 INSERT INTO matrices
-                    (archive, archive_hash, order_index, hist_back,
-                     matrix_size, max_nums, win_track)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (run_id, archive, archive_hash, order_index, hist_back,
+                     matrix_size, max_nums, orders, sorted, deep_mode, win_track)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(archive, archive_hash, order_index, hist_back,
-                            matrix_size, max_nums)
-                DO UPDATE SET win_track = excluded.win_track
+                            matrix_size, max_nums, sorted, deep_mode)
+                DO UPDATE SET win_track = excluded.win_track,
+                              run_id = excluded.run_id,
+                              orders = excluded.orders
                 """,
                 (
+                    None if run_id is None else int(run_id),
                     archive,
                     archive_hash,
                     int(order_index),
                     int(hist_back),
                     int(matrix_size),
                     int(max_nums),
+                    int(orders),
+                    sorted_value,
+                    int(deep_mode),
                     None if win_track is None else int(win_track),
                 ),
             )
@@ -198,6 +319,7 @@ class MarkerStore:
                 SELECT id FROM matrices
                 WHERE archive = ? AND archive_hash = ? AND order_index = ?
                   AND hist_back = ? AND matrix_size = ? AND max_nums = ?
+                  AND sorted = ? AND deep_mode = ?
                 """,
                 (
                     archive,
@@ -206,6 +328,8 @@ class MarkerStore:
                     int(hist_back),
                     int(matrix_size),
                     int(max_nums),
+                    sorted_value,
+                    int(deep_mode),
                 ),
             ).fetchone()
             matrix_id = int(row["id"])
@@ -227,13 +351,11 @@ class MarkerStore:
             self._conn.executemany(
                 """
                 INSERT INTO matrix_tracks
-                    (matrix_id, track, chance, max_deep, is_winner)
-                VALUES (?, ?, ?, ?, ?)
+                    (matrix_id, track, chance, max_deep, is_winner,
+                     freq_class, repeated)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                [
-                    (matrix_id, int(track), float(chance), int(max_deep), int(is_winner))
-                    for track, chance, max_deep, is_winner in track_stats
-                ],
+                [(matrix_id, *values) for values in track_rows],
             )
             self._conn.commit()
         return matrix_id
@@ -247,6 +369,11 @@ class MarkerStore:
         hist_back: int,
         win_track: int | None = None,
         archive_hash: str = "",
+        run_id: int | None = None,
+        sorted_flag: bool = False,
+        deep_mode: int = 0,
+        orders: int = 0,
+        repeated_track: int | None = None,
     ) -> int:
         """Persist a ``CoreResult`` using this store as the marker dictionary."""
         occurrences = []
@@ -256,15 +383,19 @@ class MarkerStore:
                 marker_id = self.resolve(np.asarray(occ.matrix, dtype=int)).id
             occurrences.append(replace(occ, marker_id=marker_id))
 
-        track_stats = [
-            (
-                track,
-                chance,
-                int(core.track_max_deep[track]),
-                int(win_track == track + 1),
+        track_stats = []
+        for track, chance in enumerate(core.chances):
+            track_len = int(core.track_max_deep[track])
+            track_stats.append(
+                (
+                    track,
+                    chance,
+                    track_len,
+                    int(win_track == track + 1),
+                    lc.track_freq_class(track_len, int(core.matrix_size)),
+                    int(repeated_track is not None and track + 1 == int(repeated_track)),
+                )
             )
-            for track, chance in enumerate(core.chances)
-        ]
         return self.save_matrix(
             archive=archive,
             archive_hash=archive_hash,
@@ -275,7 +406,114 @@ class MarkerStore:
             win_track=win_track,
             occurrences=occurrences,
             track_stats=track_stats,
+            run_id=run_id,
+            sorted_flag=sorted_flag,
+            deep_mode=deep_mode,
+            orders=orders,
         )
+
+    def start_run(
+        self,
+        *,
+        archive: str,
+        archive_hash: str = "",
+        order_index: int,
+        hist_from: int,
+        hist_to: int,
+        matrix_size: int,
+        max_nums: int,
+        orders: int = 0,
+        sorted_flag: bool = False,
+        deep_mode: int = 0,
+    ) -> int:
+        """Open a collection run and return its id."""
+        with self._lock:
+            cursor = self._conn.execute(
+                """
+                INSERT INTO runs
+                    (archive, archive_hash, order_index, hist_from, hist_to,
+                     matrix_size, max_nums, orders, sorted, deep_mode)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    archive,
+                    archive_hash,
+                    int(order_index),
+                    int(hist_from),
+                    int(hist_to),
+                    int(matrix_size),
+                    int(max_nums),
+                    int(orders),
+                    int(bool(sorted_flag)),
+                    int(deep_mode),
+                ),
+            )
+            self._conn.commit()
+            return int(cursor.lastrowid)
+
+    def finish_run(
+        self, run_id: int, matrices_saved: int, duration_sec: float
+    ) -> None:
+        """Close a collection run with its totals."""
+        with self._lock:
+            self._conn.execute(
+                """
+                UPDATE runs
+                SET matrices_saved = ?, duration_sec = ?,
+                    finished_at = datetime('now')
+                WHERE id = ?
+                """,
+                (int(matrices_saved), float(duration_sec), int(run_id)),
+            )
+            self._conn.commit()
+
+    def run_stats(self) -> dict:
+        """Return aggregate run timing and the most recent run."""
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT COUNT(*) AS runs,
+                       COALESCE(SUM(duration_sec), 0) AS total_sec,
+                       COALESCE(MAX(duration_sec), 0) AS max_sec
+                FROM runs
+                """
+            ).fetchone()
+            last = self._conn.execute(
+                "SELECT * FROM runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        return {
+            "runs": int(row["runs"]),
+            "total_sec": float(row["total_sec"]),
+            "max_sec": float(row["max_sec"]),
+            "last": dict(last) if last is not None else None,
+        }
+
+    def runs_table(self, limit: int = 20) -> pd.DataFrame:
+        """Return recent collection runs as a DataFrame."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, archive, order_index + 1 AS order_num,
+                       hist_from, hist_to, matrix_size, sorted, deep_mode,
+                       matrices_saved, duration_sec, started_at, finished_at
+                FROM runs
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+        return pd.DataFrame([dict(row) for row in rows])
+
+    def clear_all(self) -> None:
+        """Delete every stored matrix, marker and run."""
+        with self._lock:
+            self._conn.execute("DELETE FROM matrix_markers")
+            self._conn.execute("DELETE FROM matrix_tracks")
+            self._conn.execute("DELETE FROM matrices")
+            self._conn.execute("DELETE FROM markers")
+            self._conn.execute("DELETE FROM runs")
+            self._conn.commit()
+            self._cache.clear()
 
     def marker_stats(self, group_by: str | None = None) -> pd.DataFrame:
         """Return per-marker occurrence and winner-track statistics."""
@@ -285,6 +523,9 @@ class MarkerStore:
             "order_index": "mx.order_index",
             "archive": "mx.archive",
             "deep": "mm.deep",
+            "sorted": "mx.sorted",
+            "deep_mode": "mx.deep_mode",
+            "freq_class": "mt.freq_class",
         }
         if group_by not in group_expr:
             raise ValueError(f"Неизвестная группировка: {group_by}")
@@ -326,3 +567,25 @@ class MarkerStore:
     def count_matrices(self) -> int:
         with self._lock:
             return int(self._conn.execute("SELECT COUNT(*) FROM matrices").fetchone()[0])
+
+
+def _normalize_track_stats(track_stats: Sequence[tuple]) -> list[tuple]:
+    """Accept both legacy 4-tuples and full 6-tuples of track statistics."""
+    rows = []
+    for item in track_stats:
+        if len(item) == 4:
+            track, chance, max_deep, is_winner = item
+            freq_class, repeated = "", 0
+        else:
+            track, chance, max_deep, is_winner, freq_class, repeated = item
+        rows.append(
+            (
+                int(track),
+                float(chance),
+                int(max_deep),
+                int(is_winner),
+                str(freq_class),
+                int(repeated),
+            )
+        )
+    return rows
