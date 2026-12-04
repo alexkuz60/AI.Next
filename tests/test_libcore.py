@@ -38,3 +38,10 @@ def test_format_markers_map_to_table() -> None:
     assert table.shape == (4, 1)
     assert table.at[0, "M0"] == [1]
     assert table.at[3, "M0"] == ""
+
+
+def test_calc_waves_min_max_uses_diff_deep() -> None:
+    diff_waves = np.array([[1, 10], [2, 20]])
+    matrix_waves = np.array([[3, 30], [4, 40]])
+    y_min, y_max = lc.calcWavesMinMax(diff_waves, matrix_waves, 1, 1)
+    assert (y_min, y_max) == (1.0, 40.0)

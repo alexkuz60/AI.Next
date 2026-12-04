@@ -14,6 +14,95 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
+WAVE_TRACE_COUNT = 4
+
+
+def matrix_trace_index(calc_f: bool, name: str) -> int:
+    """Return the trace index of a matrix subplot trace.
+
+    Wave traces always occupy the first ``WAVE_TRACE_COUNT`` slots; the matrix
+    traces follow in a fixed order, with ``matrix-f`` present only when
+    ``calc_f`` is enabled.
+    """
+    order = ["matrix-h"]
+    if calc_f:
+        order.append("matrix-f")
+    order.extend(["track", "leaps"])
+    try:
+        return WAVE_TRACE_COUNT + order.index(name)
+    except ValueError as exc:
+        raise KeyError(name) from exc
+
+
+def subplot_domains(
+    balance: Sequence[float],
+    vertical_spacing: float = 0.05,
+) -> tuple[list[float], list[float]]:
+    """Return the top and bottom y-axis domains of a two-row subplot."""
+    total = float(sum(balance))
+    if total <= 0:
+        raise ValueError("subplot balance must be positive")
+    available = 1.0 - vertical_spacing
+    heights = [available * float(part) / total for part in balance]
+    return [1.0 - heights[0], 1.0], [0.0, heights[1]]
+
+
+def combined_shapes_annotations(
+    diff_waves: NDArray[np.int_],
+    matrix_levels: NDArray[np.int_],
+    track_zones: NDArray[np.int_],
+    deep: int,
+    deep_mode: int,
+    row2_top: float,
+) -> tuple[list[dict], list[dict]]:
+    """Build shapes and annotations for the combined waves/matrix figure.
+
+    Used both by the full figure build and by partial ``Patch`` updates so the
+    two paths cannot drift apart.
+    """
+    y_min, y_max = lc.calcWavesMinMax(diff_waves, matrix_levels, deep, deep_mode)
+    shapes, annotations = lc.createShapesAndAnnotations(track_zones, y_min, y_max)
+    shapes = list(shapes)
+    shapes.append(
+        dict(
+            type="line",
+            x0=0,
+            x1=1,
+            xref="x2 domain",
+            y0=deep,
+            y1=deep,
+            yref="y2",
+            line=dict(color="yellow", dash="dot"),
+            opacity=0.5,
+        )
+    )
+    titles = [
+        dict(
+            text="Events Depth Levels",
+            x=0.5,
+            xanchor="center",
+            xref="paper",
+            y=1.0,
+            yanchor="bottom",
+            yref="paper",
+            showarrow=False,
+            font=dict(size=16),
+        ),
+        dict(
+            text="Tracks Matrix",
+            x=0.5,
+            xanchor="center",
+            xref="paper",
+            y=row2_top,
+            yanchor="bottom",
+            yref="paper",
+            showarrow=False,
+            font=dict(size=16),
+        ),
+    ]
+    return shapes, titles + list(annotations)
+
+
 def drawDeepLevelWaves(
     w1: NDArray[np.int_],
     w2: NDArray[np.int_],
@@ -34,17 +123,20 @@ def drawDeepLevelWaves(
                 y=fft_y[0],
                 marker_color="rgba(0,128,255,0.5)",
                 name="FFT > 0",
+                uid="waves-fft-pos",
             ),
             go.Bar(
                 y=fft_y[1],
                 marker_color="rgba(255,0,0,0.5)",
                 name="FFT < 0",
+                uid="waves-fft-neg",
             ),
             go.Scatter(
                 x=x_vals,
                 y=w1[:, diff_deep],
                 mode="lines+markers",
                 name="w1",
+                uid="waves-w1",
                 fill="tozeroy",
                 fillcolor="rgba(255,0,127,0.15)",
                 line=dict(color="red", shape="spline"),
@@ -54,6 +146,7 @@ def drawDeepLevelWaves(
                 y=w2[:, deep],
                 mode="lines+markers",
                 name="w2",
+                uid="waves-w2",
                 fill="tozeroy",
                 fillcolor="rgba(127,0,255,0.15)",
                 line=dict(color="cyan", shape="spline"),
@@ -309,6 +402,7 @@ def drawMatrix(
             showscale=False,
             showlegend=True,
             name="Matrix-H",
+            uid="matrix-h",
         )
     )
 
@@ -323,6 +417,7 @@ def drawMatrix(
                 showscale=False,
                 showlegend=True,
                 name="Matrix-F",
+                uid="matrix-f",
             )
         )
 
@@ -334,6 +429,7 @@ def drawMatrix(
             marker=dict(size=8),
             showlegend=True,
             name="Track #",
+            uid="track",
         )
     )
 
@@ -348,6 +444,7 @@ def drawMatrix(
             showscale=False,
             showlegend=True,
             name="Leaps map",
+            uid="leaps",
         )
     )
 
@@ -404,11 +501,13 @@ def createCombinedSubplot(
     subplots_balance: list[float],
     deep: int,
     deep_mode: int,
+    uirevision: str | None = None,
 ) -> go.Figure:
     """Объединённый subplot: волны/FFT сверху, матрица снизу."""
     x_max = len(diff_waves)
     d = levels_fft[deep]
     fft_y = d["fft_y"]
+    _, bottom_domain = subplot_domains(subplots_balance)
 
     fig = make_subplots(
         rows=2,
@@ -426,10 +525,6 @@ def createCombinedSubplot(
     for trace in deep_fig.data:
         fig.add_trace(trace, row=1, col=1)
 
-    fig.update_layout(
-        shapes=list(deep_fig.layout.shapes or []),
-        annotations=list(fig.layout.annotations or []) + list(deep_fig.layout.annotations or []),
-    )
     fig.update_xaxes(
         title_text="x",
         range=[-1, x_max + 1],
@@ -455,14 +550,15 @@ def createCombinedSubplot(
     for trace in matrix_fig.data:
         fig.add_trace(trace, row=2, col=1)
 
-    fig.add_hline(
-        y=deep,
-        line_color="yellow",
-        line_dash="dot",
-        opacity=0.5,
-        row=2,
-        col=1,
+    shapes, annotations = combined_shapes_annotations(
+        diff_waves,
+        matrix_waves,
+        track_zones,
+        deep,
+        deep_mode,
+        bottom_domain[1],
     )
+    fig.update_layout(shapes=shapes, annotations=annotations)
 
     fig.update_layout(
         template="plotly_dark",
@@ -476,6 +572,7 @@ def createCombinedSubplot(
             orientation="h",
         ),
         coloraxis_showscale=False,
+        uirevision=uirevision,
     )
 
     axis_cfg = dict(

@@ -7,7 +7,7 @@ from dash_mantine_components import pre_render_color_scheme
 import config
 import libdatas as ld
 import pipeline
-from callbacks import handle_history, register_callbacks
+from callbacks import _view_revision, handle_history, register_callbacks
 from layout import build_layout
 from markers_store import MarkerStore, archive_digest
 from state import CalcCache, FileEntry, FileStore
@@ -84,7 +84,6 @@ def create_app() -> Dash:
             config.STARTUP_ORDER,
             config.STARTUP_HIST_BACK,
             matrix_size,
-            track_num,
             config.STARTUP_DEEP_MODE,
             False,
             config.STARTUP_SORTED,
@@ -98,6 +97,13 @@ def create_app() -> Dash:
         config.STARTUP_DEEP_MODE,
         win_track,
         other_win_tracks,
+        _view_revision(
+            {"upload_id": upload_id},
+            config.STARTUP_ORDER,
+            config.STARTUP_HIST_BACK,
+            matrix_size,
+            config.STARTUP_SORTED,
+        ),
     )
 
     file_props = {

@@ -99,6 +99,7 @@ def build_matrix_figure(
     core: CoreResult,
     subplots_balance: list[float],
     deep: int,
+    uirevision: str | None = None,
 ) -> object:
     """Build the combined waves/matrix figure for a computed core."""
     if not core.levels_fft:
@@ -120,6 +121,7 @@ def build_matrix_figure(
         subplots_balance,
         deep,
         core.deep_mode,
+        uirevision,
     )
 
 
@@ -141,12 +143,13 @@ def build_figures(
     deep_mode: int | None = None,
     win_track: int | None = None,
     other_win_tracks: Sequence[int] = (),
+    uirevision: str | None = None,
 ) -> tuple[object, object]:
     """Build both figures for a computed core."""
     if deep_mode is not None and deep_mode != core.deep_mode:
         core = replace(core, deep_mode=deep_mode)
     return (
-        build_matrix_figure(core, subplots_balance, deep),
+        build_matrix_figure(core, subplots_balance, deep, uirevision),
         build_chances_figure(core, win_track, other_win_tracks),
     )
 

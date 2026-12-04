@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import dash_mantine_components as dmc
 import numpy as np
 import pandas as pd
-from dash import Dash, Input, Output, State, ctx, no_update
+from dash import Dash, Input, Output, Patch, State, ctx, no_update
 
 import analyze_markers as am
 import collect_markers
 import config
+import libcore as lc
 import libdatas as ld
 import libgraphs as lg
 import pipeline
@@ -16,7 +19,89 @@ from markers_store import MarkerStore, archive_digest
 from state import CalcCache, FileEntry, FileStore
 
 NO_UPDATE_14 = (no_update,) * 14
-NO_UPDATE_8 = (no_update,) * 8
+NO_UPDATE_9 = (no_update,) * 9
+
+
+def _view_revision(
+    file_props: dict,
+    order: int,
+    hist_back: int,
+    matrix_size: int,
+    sorted_flag: bool | None,
+) -> str:
+    """Stable Plotly ``uirevision`` key for one matrix window.
+
+    Track, depth, balance and ``calc_f`` are deliberately excluded so zoom,
+    pan and legend toggles survive those redraws.  A new window resets the view.
+    """
+    return (
+        f"{file_props.get('upload_id')}:{order}:{hist_back}:"
+        f"{matrix_size}:{int(bool(sorted_flag))}"
+    )
+
+
+def _balance_patch(balance: float) -> Patch:
+    """Patch only the subplot row heights for a new balance value."""
+    top, bottom = lg.subplot_domains([1.0 - balance, balance])
+    patch = Patch()
+    patch["layout"]["yaxis"]["domain"] = top
+    patch["layout"]["yaxis2"]["domain"] = bottom
+    patch["layout"]["annotations"][1]["y"] = bottom[1]
+    return patch
+
+
+def _track_patch(
+    core: pipeline.CoreResult,
+    deep: int,
+    track_num: int,
+    balance: float,
+) -> Patch:
+    """Patch only the track trace and its transition-zone decorations."""
+    patch = Patch()
+    index = lg.matrix_trace_index(core.calc_f, "track")
+    track = core.tracks_points[track_num]
+    patch["data"][index]["x"] = track[0].tolist()
+    patch["data"][index]["y"] = track[1].tolist()
+    _, bottom = lg.subplot_domains([1.0 - balance, balance])
+    shapes, annotations = lg.combined_shapes_annotations(
+        core.diff_waves,
+        core.matrix_levels,
+        core.leaps_zones[track_num],
+        deep,
+        core.deep_mode,
+        bottom[1],
+    )
+    patch["layout"]["shapes"] = shapes
+    patch["layout"]["annotations"] = annotations
+    return patch
+
+
+def _deep_patch(
+    core: pipeline.CoreResult,
+    deep: int,
+    track_num: int,
+    balance: float,
+) -> Patch:
+    """Patch only the wave traces and depth-dependent decorations."""
+    patch = Patch()
+    diff_deep = lc.matchDiffDeep(deep, core.deep_mode)
+    fft_y = core.levels_fft[deep]["fft_y"]
+    patch["data"][0]["y"] = fft_y[0].tolist()
+    patch["data"][1]["y"] = fft_y[1].tolist()
+    patch["data"][2]["y"] = core.diff_waves[:, diff_deep].tolist()
+    patch["data"][3]["y"] = core.matrix_levels[:, deep].tolist()
+    _, bottom = lg.subplot_domains([1.0 - balance, balance])
+    shapes, annotations = lg.combined_shapes_annotations(
+        core.diff_waves,
+        core.matrix_levels,
+        core.leaps_zones[track_num],
+        deep,
+        core.deep_mode,
+        bottom[1],
+    )
+    patch["layout"]["shapes"] = shapes
+    patch["layout"]["annotations"] = annotations
+    return patch
 
 
 def _error(message: str) -> tuple[str, dict]:
@@ -79,6 +164,7 @@ def handle_upload(
             deep_mode,
             marker_resolver=marker_store.resolve if marker_store else None,
         )
+        deep = min(deep, len(core.levels_fft) - 1)
         repeated_track = (
             win_track
             if win_track is not None
@@ -104,14 +190,19 @@ def handle_upload(
             order,
             h_back,
             matrix_size,
-            track_num,
             deep_mode,
             False,
             bool(sorted_flag),
         )
         calc_id = calc_cache.put(core, key=key)
         fig_matrix, fig_chances = pipeline.build_figures(
-            core, [0.5, 0.5], deep, deep_mode, win_track, other_win_tracks
+            core,
+            [0.5, 0.5],
+            deep,
+            deep_mode,
+            win_track,
+            other_win_tracks,
+            _view_revision({"upload_id": upload_id}, order, h_back, matrix_size, sorted_flag),
         )
 
         props = {
@@ -148,6 +239,9 @@ def handle_upload(
         return (no_update,) * 12 + (error_text, error_style)
 
 
+VIEW_TRIGGERS = ("id-track-select", "id-slider-balance", "id-markov-deep")
+
+
 def handle_recalc(
     triggered_id: str | None,
     _n_clicks: int | None,
@@ -164,14 +258,18 @@ def handle_recalc(
     calc_cache: CalcCache,
     marker_store: MarkerStore | None = None,
 ) -> tuple:
-    """Recalculate figures when any matrix parameter changes."""
+    """Recalculate figures when any matrix parameter changes.
+
+    Window changes rebuild both figures.  Track, balance and depth changes only
+    patch the affected traces/axes, so the heatmaps are not re-sent.
+    """
     if not triggered_id or not file_props:
-        return NO_UPDATE_8
+        return NO_UPDATE_9
 
     entry = store.get(file_props.get("upload_id"))
     if entry is None:
         error_text, error_style = _error("Файл не найден, загрузите CSV заново")
-        return (no_update,) * 6 + (error_text, error_style)
+        return (no_update,) * 7 + (error_text, error_style, no_update)
 
     try:
         rows = entry.data.shape[0]
@@ -187,25 +285,16 @@ def handle_recalc(
         track_num = max(0, min(track_num, entry.nums - 1))
         deep = max(0, int(deep or 0))
         deep_mode = int(file_props.get("deep_mode", 0))
+        balance = min(1.0, max(0.1, float(slider_val or 0.5)))
 
         data = np.sort(entry.data, axis=1) if sorted_flag else entry.data
         order_data = data[h_back: h_back + m_size, order]
-        win_tracks = [
-            ld.winnerTrack(data, h_back, o) for o in range(entry.orders)
-        ]
-        win_track = win_tracks[order]
-        other_win_tracks = [
-            track
-            for idx, track in enumerate(win_tracks)
-            if idx != order and track is not None
-        ]
 
         key = (
             file_props.get("upload_id"),
             order,
             h_back,
             m_size,
-            track_num,
             deep_mode,
             bool(calc_f),
             bool(sorted_flag),
@@ -221,7 +310,48 @@ def handle_recalc(
                 bool(calc_f),
                 marker_resolver=marker_store.resolve if marker_store else None,
             )
+        core = replace(core, track_num=track_num)
+        deep = min(deep, len(core.levels_fft) - 1)
         calc_id = calc_cache.put(core, key=key)
+
+        if triggered_id in VIEW_TRIGGERS:
+            if triggered_id == "id-track-select":
+                return (
+                    _track_patch(core, deep, track_num, balance),
+                    no_update,
+                    {"calc_id": calc_id, "track_num": track_num},
+                    no_update,
+                    no_update,
+                    no_update,
+                    no_update,
+                    no_update,
+                    no_update,
+                )
+            if triggered_id == "id-slider-balance":
+                return (_balance_patch(balance),) + (no_update,) * 8
+            if deep == int(file_props.get("deep", 0)):
+                return NO_UPDATE_9
+            return (
+                _deep_patch(core, deep, track_num, balance),
+                no_update,
+                no_update,
+                no_update,
+                no_update,
+                no_update,
+                no_update,
+                no_update,
+                {**file_props, "deep": deep},
+            )
+
+        win_tracks = [
+            ld.winnerTrack(data, h_back, o) for o in range(entry.orders)
+        ]
+        win_track = win_tracks[order]
+        other_win_tracks = [
+            track
+            for idx, track in enumerate(win_tracks)
+            if idx != order and track is not None
+        ]
 
         repeated_track = (
             win_track
@@ -244,9 +374,14 @@ def handle_recalc(
                 repeated_track=repeated_track,
             )
 
-        balance = min(1.0, max(0.1, float(slider_val or 0.5)))
         fig_matrix, fig_chances = pipeline.build_figures(
-            core, [1.0 - balance, balance], deep, deep_mode, win_track, other_win_tracks
+            core,
+            [1.0 - balance, balance],
+            deep,
+            deep_mode,
+            win_track,
+            other_win_tracks,
+            _view_revision(file_props, order, h_back, m_size, sorted_flag),
         )
 
         error_text, error_style = _ok()
@@ -261,10 +396,11 @@ def handle_recalc(
             ld.setTrackList(track_num, entry.nums, h_back, win_track),
             error_text,
             error_style,
+            {**file_props, "deep": deep},
         )
     except Exception as exc:
         error_text, error_style = _error(f"Ошибка пересчёта: {exc}")
-        return (no_update,) * 6 + (error_text, error_style)
+        return (no_update,) * 7 + (error_text, error_style, no_update)
 
 
 def handle_click(
@@ -272,25 +408,37 @@ def handle_click(
     slider_val: float | None,
     calc_store: dict | None,
     calc_cache: CalcCache,
-) -> object:
-    """Rebuild the matrix figure for the depth level clicked by the user."""
-    if not click_data or "points" not in click_data or not calc_store:
-        return no_update
+    file_props: dict | None,
+) -> tuple:
+    """Patch the waves for the depth level clicked by the user.
+
+    Returns the patch, the new depth and the updated file properties so the
+    depth survives the next redraw.
+    """
+    if not click_data or "points" not in click_data or not calc_store or not file_props:
+        return no_update, no_update, no_update
 
     point = click_data["points"][0]
-    if int(point.get("curveNumber", 0)) <= 3:
-        return no_update
+    if int(point.get("curveNumber", 0)) < lg.WAVE_TRACE_COUNT:
+        return no_update, no_update, no_update
 
     core = calc_cache.get(calc_store.get("calc_id"))
     if core is None:
-        return no_update
+        return no_update, no_update, no_update
 
     deep = int(point.get("y", 0))
     if not 0 <= deep < len(core.levels_fft):
-        return no_update
+        return no_update, no_update, no_update
 
     balance = min(1.0, max(0.1, float(slider_val or 0.5)))
-    return pipeline.build_matrix_figure(core, [1.0 - balance, balance], deep)
+    track_num = int(calc_store.get("track_num", core.track_num))
+    track_num = max(0, min(track_num, len(core.tracks_points) - 1))
+    core = replace(core, track_num=track_num)
+    return (
+        _deep_patch(core, deep, track_num, balance),
+        deep,
+        {**file_props, "deep": deep},
+    )
 
 
 def handle_diff_mode(
@@ -522,6 +670,7 @@ def register_callbacks(
         Output("id-track-select", "data", allow_duplicate=True),
         Output("id-error", "children", allow_duplicate=True),
         Output("id-error", "style", allow_duplicate=True),
+        Output("id-file-props-store", "data", allow_duplicate=True),
         Input("id-but-recalc", "n_clicks"),
         Input("id-order-select", "value"),
         Input("id-hist-back", "value"),
@@ -565,13 +714,18 @@ def register_callbacks(
 
     @app.callback(
         Output("id-matrix", "figure", allow_duplicate=True),
+        Output("id-markov-deep", "value", allow_duplicate=True),
+        Output("id-file-props-store", "data", allow_duplicate=True),
         Input("id-matrix", "clickData"),
-        Input("id-slider-balance", "value"),
+        State("id-slider-balance", "value"),
         State("id-calc-store", "data"),
+        State("id-file-props-store", "data"),
         prevent_initial_call=True,
     )
-    def update_level_on_click(click_data, slider_val, calc_store):
-        return handle_click(click_data, slider_val, calc_store, calc_cache)
+    def update_level_on_click(click_data, slider_val, calc_store, file_props):
+        return handle_click(
+            click_data, slider_val, calc_store, calc_cache, file_props
+        )
 
     @app.callback(
         Output("id-file-props-store", "data", allow_duplicate=True),

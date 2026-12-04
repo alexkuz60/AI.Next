@@ -76,3 +76,57 @@ def test_draw_chances_bar_other_winners() -> None:
 def test_draw_chances_bar_without_winner() -> None:
     fig = lg.drawChancesBar([1, 2, 3], 3)
     assert len(fig.layout.shapes or ()) == 0
+
+
+def test_matrix_trace_index_without_calc_f() -> None:
+    assert lg.matrix_trace_index(False, "matrix-h") == 4
+    assert lg.matrix_trace_index(False, "track") == 5
+    assert lg.matrix_trace_index(False, "leaps") == 6
+
+
+def test_matrix_trace_index_with_calc_f() -> None:
+    assert lg.matrix_trace_index(True, "matrix-h") == 4
+    assert lg.matrix_trace_index(True, "matrix-f") == 5
+    assert lg.matrix_trace_index(True, "track") == 6
+    assert lg.matrix_trace_index(True, "leaps") == 7
+
+
+def test_subplot_domains() -> None:
+    top, bottom = lg.subplot_domains([0.5, 0.5])
+    assert top == [0.525, 1.0]
+    assert bottom == [0.0, 0.475]
+
+
+def test_combined_subplot_uirevision_and_uids() -> None:
+    rows, deep = 6, 3
+    data_h = np.ones((deep, rows))
+    diff_waves = np.ones((rows, deep), dtype=int)
+    matrix_levels = np.ones((rows, deep), dtype=int)
+    levels_fft = {i: {"fft_y": np.zeros((2, rows))} for i in range(deep)}
+    track = np.array([[0, rows - 1], [0, 0]])
+    fig = lg.createCombinedSubplot(
+        data_h,
+        False,
+        [],
+        track,
+        0,
+        np.ones((deep, rows)),
+        levels_fft,
+        diff_waves,
+        matrix_levels,
+        np.array([2]),
+        [0.5, 0.5],
+        1,
+        0,
+        "window-key",
+    )
+    assert fig.layout.uirevision == "window-key"
+    assert [trace.uid for trace in fig.data] == [
+        "waves-fft-pos",
+        "waves-fft-neg",
+        "waves-w1",
+        "waves-w2",
+        "matrix-h",
+        "track",
+        "leaps",
+    ]

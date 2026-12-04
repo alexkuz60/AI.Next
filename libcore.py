@@ -130,10 +130,14 @@ def matchDiffDeep(deep: int, deep_mode: int) -> int:
 
 
 def calcWavesMinMax(w1: np.ndarray, w2: np.ndarray, deep: int, deep_mode: int) -> tuple[float, float]:
-    """Compute the shared y-axis range for wave and diff plots."""
+    """Compute the shared y-axis range for wave and diff plots.
+
+    ``w1`` is the diff-wave matrix (plotted at ``diff_deep``) and ``w2`` is the
+    matrix-wave matrix (plotted at ``deep``), matching ``drawDeepLevelWaves``.
+    """
     diff_deep = matchDiffDeep(deep, deep_mode)
-    y_min = float(min(w1[:, deep].min(), w2[:, diff_deep].min()))
-    y_max = float(max(w1[:, deep].max(), w2[:, diff_deep].max()))
+    y_min = float(min(w1[:, diff_deep].min(), w2[:, deep].min()))
+    y_max = float(max(w1[:, diff_deep].max(), w2[:, deep].max()))
     return y_min, y_max
 
 
