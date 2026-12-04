@@ -614,11 +614,32 @@ def build_layout(
         gap="sm",
     )
 
+    history_placeholder = dmc.Stack(
+        [
+            dmc.Skeleton(height=64, radius="md"),
+            dmc.Text(
+                "Таблицы истории считаются при открытии вкладки History.",
+                size="sm",
+                c="dimmed",
+            ),
+        ],
+        gap="sm",
+    )
+
     history_panel = dmc.TabsPanel(
         dmc.Stack(
             [
                 history_controls,
-                dmc.Box(history_children or [], id="id-history-content"),
+                dcc.Loading(
+                    dmc.Box(
+                        history_children
+                        if history_children is not None
+                        else history_placeholder,
+                        id="id-history-content",
+                    ),
+                    type="circle",
+                    delay_show=200,
+                ),
             ],
             gap="sm",
             pt="sm",

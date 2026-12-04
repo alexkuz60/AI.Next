@@ -803,6 +803,8 @@ def register_callbacks(
                 marker_store,
                 min_matrices,
             )
+        if ctx.triggered_id == "id-tabs" and _tab != "history":
+            return no_update, no_update, no_update
         return (
             handle_history(marker_store, order_value, min_matrices),
             no_update,

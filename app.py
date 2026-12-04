@@ -7,7 +7,7 @@ from dash_mantine_components import pre_render_color_scheme
 import config
 import libdatas as ld
 import pipeline
-from callbacks import _view_revision, handle_history, register_callbacks
+from callbacks import _view_revision, register_callbacks
 from layout import build_layout
 from markers_store import MarkerStore, archive_digest
 from state import CalcCache, FileEntry, FileStore
@@ -116,7 +116,6 @@ def create_app() -> Dash:
         "sorted": config.STARTUP_SORTED,
     }
     calc_store = {"calc_id": calc_id, "track_num": track_num}
-    history_children = handle_history(marker_store, "all", 10)
 
     app = Dash(
         __name__,
@@ -147,7 +146,7 @@ def create_app() -> Dash:
                 sorted_flag=config.STARTUP_SORTED,
                 calc_time=core.calc_time,
                 matrix_hist=config.STARTUP_MATRIX_HIST,
-                history_children=history_children,
+                history_children=None,
                 win_track=win_track,
                 track_max_deep=core.track_max_deep,
             ),
