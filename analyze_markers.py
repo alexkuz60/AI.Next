@@ -85,8 +85,10 @@ def load_occurrences(store: MarkerStore) -> pd.DataFrame:
             ON mt.matrix_id = mm.matrix_id AND mt.track = mm.track
     """
     with store._lock:
-        rows = store._conn.execute(query).fetchall()
-    return pd.DataFrame([dict(row) for row in rows])
+        cursor = store._conn.execute(query)
+        columns = [item[0] for item in cursor.description]
+        rows = cursor.fetchall()
+    return pd.DataFrame.from_records([tuple(row) for row in rows], columns=columns)
 
 
 def _bh_qvalues(pvals: np.ndarray) -> np.ndarray:
@@ -117,23 +119,24 @@ def _add_range(df: pd.DataFrame) -> pd.DataFrame:
     df["range_size"] = (hi - lo + 1).astype(int)
     df["in_range"] = (df["track"] >= lo) & (df["track"] <= hi)
 
-    cache: dict[tuple[int, int, int, bool], dict[int, float]] = {}
-
-    def _prob(row: pd.Series) -> float:
-        key = (
-            int(row["order_index"]),
-            int(row["max_nums"]),
-            int(row["orders"]),
-            bool(row["sorted"]),
-        )
-        table = cache.get(key)
-        if table is None:
-            probs = lc.winner_probabilities(*key)
-            table = {index + 1: float(value) for index, value in enumerate(probs)}
-            cache[key] = table
-        return table.get(int(row["track"]), 0.0)
-
-    df["win_prob"] = df.apply(_prob, axis=1)
+    win_prob = np.zeros(len(df))
+    if len(df):
+        keys = ["order_index", "max_nums", "orders", "sorted"]
+        tracks = df["track"].to_numpy(dtype=np.int64)
+        for key, positions in df.groupby(keys, sort=False).indices.items():
+            order_index, max_nums, orders, sorted_value = key
+            probs = np.asarray(
+                lc.winner_probabilities(
+                    int(order_index), int(max_nums), int(orders), bool(sorted_value)
+                ),
+                dtype=float,
+            )
+            index = tracks[positions] - 1
+            valid = (index >= 0) & (index < probs.size)
+            values = np.zeros(positions.size)
+            values[valid] = probs[index[valid]]
+            win_prob[positions] = values
+    df["win_prob"] = win_prob
     return df
 
 
