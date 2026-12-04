@@ -47,6 +47,29 @@ def subplot_domains(
     return [1.0 - heights[0], 1.0], [0.0, heights[1]]
 
 
+def cell_shapes(cells: Sequence[Sequence[int]]) -> list[dict]:
+    """White filled rectangles marking the matrix cells picked by the user.
+
+    Cells are addressed as ``[x, deep]`` in matrix data coordinates, so the
+    rectangle always covers exactly one heatmap cell at any zoom level.
+    """
+    return [
+        dict(
+            type="rect",
+            x0=int(x) - 0.5,
+            x1=int(x) + 0.5,
+            y0=int(deep) - 0.5,
+            y1=int(deep) + 0.5,
+            xref="x2",
+            yref="y2",
+            fillcolor="white",
+            line=dict(width=0),
+            layer="above",
+        )
+        for x, deep in cells
+    ]
+
+
 def combined_shapes_annotations(
     diff_waves: NDArray[np.int_],
     matrix_levels: NDArray[np.int_],
@@ -54,6 +77,7 @@ def combined_shapes_annotations(
     deep: int,
     deep_mode: int,
     row2_top: float,
+    selected_cells: Sequence[Sequence[int]] = (),
 ) -> tuple[list[dict], list[dict]]:
     """Build shapes and annotations for the combined waves/matrix figure.
 
@@ -76,6 +100,7 @@ def combined_shapes_annotations(
             opacity=0.5,
         )
     )
+    shapes.extend(cell_shapes(selected_cells))
     titles = [
         dict(
             text="Events Depth Levels",
@@ -502,6 +527,7 @@ def createCombinedSubplot(
     deep: int,
     deep_mode: int,
     uirevision: str | None = None,
+    selected_cells: Sequence[Sequence[int]] = (),
 ) -> go.Figure:
     """Объединённый subplot: волны/FFT сверху, матрица снизу."""
     x_max = len(diff_waves)
@@ -557,6 +583,7 @@ def createCombinedSubplot(
         deep,
         deep_mode,
         bottom_domain[1],
+        selected_cells,
     )
     fig.update_layout(shapes=shapes, annotations=annotations)
 

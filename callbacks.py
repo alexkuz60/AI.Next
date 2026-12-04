@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 import dash_mantine_components as dmc
@@ -18,8 +19,11 @@ from layout import fileInfoCard, historyContent, mode_icon, mrTableData
 from markers_store import MarkerStore, archive_digest
 from state import CalcCache, FileEntry, FileStore, HistoryCache
 
-NO_UPDATE_14 = (no_update,) * 14
-NO_UPDATE_9 = (no_update,) * 9
+NO_UPDATE_15 = (no_update,) * 15
+NO_UPDATE_10 = (no_update,) * 10
+
+# Triggers that move the matrix window: the picked cells no longer apply.
+CELL_RESET_TRIGGERS = ("id-order-select", "id-hist-back")
 
 
 def _view_revision(
@@ -55,6 +59,7 @@ def _track_patch(
     deep: int,
     track_num: int,
     balance: float,
+    selected_cells: Sequence[Sequence[int]] = (),
 ) -> Patch:
     """Patch only the track trace and its transition-zone decorations."""
     patch = Patch()
@@ -70,6 +75,7 @@ def _track_patch(
         deep,
         core.deep_mode,
         bottom[1],
+        selected_cells,
     )
     patch["layout"]["shapes"] = shapes
     patch["layout"]["annotations"] = annotations
@@ -81,6 +87,7 @@ def _deep_patch(
     deep: int,
     track_num: int,
     balance: float,
+    selected_cells: Sequence[Sequence[int]] = (),
 ) -> Patch:
     """Patch only the wave traces and depth-dependent decorations."""
     patch = Patch()
@@ -98,6 +105,7 @@ def _deep_patch(
         deep,
         core.deep_mode,
         bottom[1],
+        selected_cells,
     )
     patch["layout"]["shapes"] = shapes
     patch["layout"]["annotations"] = annotations
@@ -112,6 +120,55 @@ def _ok() -> tuple[str, dict]:
     return "", {"display": "none"}
 
 
+def _prune_cells(
+    cells: Sequence[Sequence[int]] | None,
+    matrix_size: int,
+    deep_count: int,
+) -> list[list[int]]:
+    """Drop picked cells that fall outside the current matrix window.
+
+    Called on every redraw: shrinking the matrix size or the depth range
+    removes the marks that no longer point at a real cell.
+    """
+    result: list[list[int]] = []
+    for cell in cells or ():
+        try:
+            x, deep = int(cell[0]), int(cell[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if (
+            0 <= x < matrix_size
+            and 0 <= deep < deep_count
+            and [x, deep] not in result
+        ):
+            result.append([x, deep])
+    return result
+
+
+def _cell_patch(
+    core: pipeline.CoreResult,
+    deep: int,
+    track_num: int,
+    balance: float,
+    cells: Sequence[Sequence[int]],
+) -> Patch:
+    """Patch only the shape layer that draws the picked matrix cells."""
+    patch = Patch()
+    _, bottom = lg.subplot_domains([1.0 - balance, balance])
+    shapes, annotations = lg.combined_shapes_annotations(
+        core.diff_waves,
+        core.matrix_levels,
+        core.leaps_zones[track_num],
+        deep,
+        core.deep_mode,
+        bottom[1],
+        cells,
+    )
+    patch["layout"]["shapes"] = shapes
+    patch["layout"]["annotations"] = annotations
+    return patch
+
+
 def handle_upload(
     contents: str | None,
     filename: str | None,
@@ -123,7 +180,7 @@ def handle_upload(
 ) -> tuple:
     """Parse an uploaded CSV, store it server-side and rebuild all figures."""
     if not contents or not filename:
-        return NO_UPDATE_14
+        return NO_UPDATE_15
 
     try:
         csv_arr, matrix_max, max_order = ld.readFileContent(contents, bool(sorted_flag))
@@ -233,10 +290,11 @@ def handle_upload(
             mrTableData(core.mr_table, win_track, core.track_max_deep),
             error_text,
             error_style,
+            [],
         )
     except Exception as exc:
         error_text, error_style = _error(f"Не удалось загрузить файл: {exc}")
-        return (no_update,) * 12 + (error_text, error_style)
+        return (no_update,) * 12 + (error_text, error_style, no_update)
 
 
 VIEW_TRIGGERS = ("id-track-select", "id-slider-balance", "id-markov-deep")
@@ -257,14 +315,16 @@ def handle_recalc(
     store: FileStore,
     calc_cache: CalcCache,
     marker_store: MarkerStore | None = None,
+    selected_cells: Sequence[Sequence[int]] | None = None,
 ) -> tuple:
     """Recalculate figures when any matrix parameter changes.
 
     Window changes rebuild both figures.  Track, balance and depth changes only
-    patch the affected traces/axes, so the heatmaps are not re-sent.
+    patch the affected traces/axes, so the heatmaps are not re-sent.  Picked
+    cells are cleared when the window moves and pruned when it shrinks.
     """
     if not triggered_id or not file_props:
-        return NO_UPDATE_9
+        return NO_UPDATE_10
 
     entry = store.get(file_props.get("upload_id"))
     if entry is None:
@@ -313,11 +373,16 @@ def handle_recalc(
         core = replace(core, track_num=track_num)
         deep = min(deep, len(core.levels_fft) - 1)
         calc_id = calc_cache.put(core, key=key)
+        cells = (
+            []
+            if triggered_id in CELL_RESET_TRIGGERS
+            else _prune_cells(selected_cells, m_size, len(core.levels_fft))
+        )
 
         if triggered_id in VIEW_TRIGGERS:
             if triggered_id == "id-track-select":
                 return (
-                    _track_patch(core, deep, track_num, balance),
+                    _track_patch(core, deep, track_num, balance, cells),
                     no_update,
                     {"calc_id": calc_id, "track_num": track_num},
                     no_update,
@@ -326,13 +391,14 @@ def handle_recalc(
                     no_update,
                     no_update,
                     no_update,
+                    cells,
                 )
             if triggered_id == "id-slider-balance":
-                return (_balance_patch(balance),) + (no_update,) * 8
+                return (_balance_patch(balance),) + (no_update,) * 8 + (cells,)
             if deep == int(file_props.get("deep", 0)):
-                return NO_UPDATE_9
+                return NO_UPDATE_10
             return (
-                _deep_patch(core, deep, track_num, balance),
+                _deep_patch(core, deep, track_num, balance, cells),
                 no_update,
                 no_update,
                 no_update,
@@ -341,6 +407,7 @@ def handle_recalc(
                 no_update,
                 no_update,
                 {**file_props, "deep": deep},
+                cells,
             )
 
         win_tracks = [
@@ -382,6 +449,7 @@ def handle_recalc(
             win_track,
             other_win_tracks,
             _view_revision(file_props, order, h_back, m_size, sorted_flag),
+            cells,
         )
 
         error_text, error_style = _ok()
@@ -397,6 +465,7 @@ def handle_recalc(
             error_text,
             error_style,
             {**file_props, "deep": deep},
+            cells,
         )
     except Exception as exc:
         error_text, error_style = _error(f"Ошибка пересчёта: {exc}")
@@ -409,35 +478,63 @@ def handle_click(
     calc_store: dict | None,
     calc_cache: CalcCache,
     file_props: dict | None,
+    selected_cells: Sequence[Sequence[int]] | None = None,
 ) -> tuple:
-    """Patch the waves for the depth level clicked by the user.
+    """Handle a click on the matrix figure.
 
-    Returns the patch, the new depth and the updated file properties so the
-    depth survives the next redraw.
+    A plain click selects the depth level, a Ctrl+click toggles a white mark on
+    the matrix cell under the cursor.  Returns the patch, the new depth, the
+    updated file properties and the picked cells.
     """
     if not click_data or "points" not in click_data or not calc_store or not file_props:
-        return no_update, no_update, no_update
+        return no_update, no_update, no_update, no_update
 
     point = click_data["points"][0]
     if int(point.get("curveNumber", 0)) < lg.WAVE_TRACE_COUNT:
-        return no_update, no_update, no_update
+        return no_update, no_update, no_update, no_update
 
     core = calc_cache.get(calc_store.get("calc_id"))
     if core is None:
-        return no_update, no_update, no_update
-
-    deep = int(point.get("y", 0))
-    if not 0 <= deep < len(core.levels_fft):
-        return no_update, no_update, no_update
+        return no_update, no_update, no_update, no_update
 
     balance = min(1.0, max(0.1, float(slider_val or 0.5)))
     track_num = int(calc_store.get("track_num", core.track_num))
     track_num = max(0, min(track_num, len(core.tracks_points) - 1))
     core = replace(core, track_num=track_num)
+    deep = max(0, min(int(file_props.get("deep", 0)), len(core.levels_fft) - 1))
+    cells = _prune_cells(selected_cells, core.matrix_size, len(core.levels_fft))
+
+    if click_data.get("ctrl"):
+        try:
+            cell = [int(round(float(point["x"]))), int(round(float(point["y"])))]
+        except (KeyError, TypeError, ValueError):
+            return no_update, no_update, no_update, no_update
+        if not (
+            0 <= cell[0] < core.matrix_size
+            and 0 <= cell[1] < len(core.levels_fft)
+        ):
+            return no_update, no_update, no_update, no_update
+        cells = (
+            [item for item in cells if item != cell]
+            if cell in cells
+            else cells + [cell]
+        )
+        return (
+            _cell_patch(core, deep, track_num, balance, cells),
+            no_update,
+            no_update,
+            cells,
+        )
+
+    deep = int(point.get("y", 0))
+    if not 0 <= deep < len(core.levels_fft):
+        return no_update, no_update, no_update, no_update
+
     return (
-        _deep_patch(core, deep, track_num, balance),
+        _deep_patch(core, deep, track_num, balance, cells),
         deep,
         {**file_props, "deep": deep},
+        no_update,
     )
 
 
@@ -672,6 +769,7 @@ def register_callbacks(
         Output("id-mr-table", "children", allow_duplicate=True),
         Output("id-error", "children", allow_duplicate=True),
         Output("id-error", "style", allow_duplicate=True),
+        Output("id-cell-store", "data", allow_duplicate=True),
         Input("id-upload", "contents"),
         State("id-upload", "filename"),
         State("id-switch-sort", "checked"),
@@ -693,6 +791,7 @@ def register_callbacks(
         Output("id-error", "children", allow_duplicate=True),
         Output("id-error", "style", allow_duplicate=True),
         Output("id-file-props-store", "data", allow_duplicate=True),
+        Output("id-cell-store", "data", allow_duplicate=True),
         Input("id-but-recalc", "n_clicks"),
         Input("id-order-select", "value"),
         Input("id-hist-back", "value"),
@@ -703,6 +802,7 @@ def register_callbacks(
         Input("id-switch-calc-matrix-f", "checked"),
         Input("id-markov-deep", "value"),
         State("id-file-props-store", "data"),
+        State("id-cell-store", "data"),
         prevent_initial_call=True,
     )
     def recalc_matrix(
@@ -716,6 +816,7 @@ def register_callbacks(
         calc_f,
         deep,
         file_props,
+        selected_cells,
     ):
         return handle_recalc(
             ctx.triggered_id,
@@ -732,21 +833,24 @@ def register_callbacks(
             store,
             calc_cache,
             marker_store,
+            selected_cells,
         )
 
     @app.callback(
         Output("id-matrix", "figure", allow_duplicate=True),
         Output("id-markov-deep", "value", allow_duplicate=True),
         Output("id-file-props-store", "data", allow_duplicate=True),
-        Input("id-matrix", "clickData"),
+        Output("id-cell-store", "data", allow_duplicate=True),
+        Input("id-matrix-click-store", "data"),
         State("id-slider-balance", "value"),
         State("id-calc-store", "data"),
         State("id-file-props-store", "data"),
+        State("id-cell-store", "data"),
         prevent_initial_call=True,
     )
-    def update_level_on_click(click_data, slider_val, calc_store, file_props):
+    def update_level_on_click(click_data, slider_val, calc_store, file_props, cells):
         return handle_click(
-            click_data, slider_val, calc_store, calc_cache, file_props
+            click_data, slider_val, calc_store, calc_cache, file_props, cells
         )
 
     @app.callback(

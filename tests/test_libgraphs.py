@@ -78,6 +78,18 @@ def test_draw_chances_bar_without_winner() -> None:
     assert len(fig.layout.shapes or ()) == 0
 
 
+def test_cell_shapes_cover_one_matrix_cell() -> None:
+    shapes = lg.cell_shapes([[2, 3]])
+    assert len(shapes) == 1
+    shape = shapes[0]
+    assert shape["type"] == "rect"
+    assert shape["xref"] == "x2" and shape["yref"] == "y2"
+    assert (shape["x0"], shape["x1"]) == (1.5, 2.5)
+    assert (shape["y0"], shape["y1"]) == (2.5, 3.5)
+    assert shape["fillcolor"] == "white"
+    assert lg.cell_shapes([]) == []
+
+
 def test_matrix_trace_index_without_calc_f() -> None:
     assert lg.matrix_trace_index(False, "matrix-h") == 4
     assert lg.matrix_trace_index(False, "track") == 5

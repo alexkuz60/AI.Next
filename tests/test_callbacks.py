@@ -23,9 +23,10 @@ def test_upload_and_recalc() -> None:
         store,
         cache,
     )
-    assert len(result) == 14
+    assert len(result) == 15
     assert result[12] == ""
     assert result[13]["display"] == "none"
+    assert result[14] == []
     props = result[3]
     assert props["nums"] == 12
     assert props["orders"] == 2
@@ -45,24 +46,27 @@ def test_upload_and_recalc() -> None:
         store,
         cache,
     )
-    assert len(recalc) == 9
+    assert len(recalc) == 10
     assert recalc[6] == ""
     assert len(recalc[4][1].children) == 12
     head = recalc[4][0].children.children
     assert [cell.children for cell in head][:2] == ["track", "max deep"]
     assert recalc[1].layout.shapes[-1].line.color == "white"
     assert [item["value"] for item in recalc[5]] == [str(i + 1) for i in range(12)]
+    assert recalc[9] == []
 
-    patch, deep, props_after = cb.handle_click(
+    patch, deep, props_after, cells = cb.handle_click(
         {"points": [{"curveNumber": 4, "y": 1}]},
         0.5,
         recalc[2],
         cache,
         recalc[8],
+        recalc[9],
     )
     assert isinstance(patch, Patch)
     assert deep == 1
     assert props_after["deep"] == 1
+    assert cells is cb.no_update
 
 
 def test_upload_rejects_text() -> None:
@@ -76,7 +80,7 @@ def test_upload_rejects_text() -> None:
         store,
         cache,
     )
-    assert len(result) == 14
+    assert len(result) == 15
     assert "Не удалось загрузить файл" in result[12]
     assert result[13]["display"] == "block"
 
@@ -166,6 +170,8 @@ def _full_recalc(store: FileStore, cache: CalcCache, props: dict, **overrides) -
         props,
         store,
         cache,
+        None,
+        params.get("selected_cells"),
     )
 
 
@@ -214,12 +220,13 @@ def test_click_depth_survives_full_recalc() -> None:
     store, cache = FileStore(), CalcCache()
     props = _upload(store, cache)[3]
     full = _full_recalc(store, cache, props)
-    _patch, deep, props_after = cb.handle_click(
+    _patch, deep, props_after, _cells = cb.handle_click(
         {"points": [{"curveNumber": 4, "y": 1}]},
         0.5,
         full[2],
         cache,
         full[8],
+        full[9],
     )
     again = _full_recalc(store, cache, props_after, deep=deep)
     assert again[8]["deep"] == deep
@@ -246,5 +253,122 @@ def test_click_ignores_wave_traces() -> None:
         full[2],
         cache,
         full[8],
+        full[9],
     )
-    assert result == (cb.no_update, cb.no_update, cb.no_update)
+    assert result == (cb.no_update,) * 4
+
+
+def test_ctrl_click_toggles_cell() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[3]
+    full = _full_recalc(store, cache, props)
+    click = {"points": [{"curveNumber": 4, "x": 2, "y": 1}], "ctrl": True}
+
+    patch, deep, props_after, cells = cb.handle_click(
+        click, 0.5, full[2], cache, full[8], full[9]
+    )
+    assert isinstance(patch, Patch)
+    assert deep is cb.no_update
+    assert props_after is cb.no_update
+    assert cells == [[2, 1]]
+
+    shapes = next(
+        op["params"]["value"]
+        for op in patch.to_plotly_json()["operations"]
+        if op["location"] == ["layout", "shapes"]
+    )
+    assert shapes[-1]["fillcolor"] == "white"
+    assert shapes[-1]["x0"] == 1.5
+    assert shapes[-1]["x1"] == 2.5
+    assert shapes[-1]["y0"] == 0.5
+    assert shapes[-1]["y1"] == 1.5
+
+    again = cb.handle_click(click, 0.5, full[2], cache, full[8], cells)
+    assert again[3] == []
+
+
+def test_ctrl_click_outside_matrix_is_ignored() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[3]
+    full = _full_recalc(store, cache, props)
+    for point in (
+        {"curveNumber": 4, "x": 99, "y": 1},
+        {"curveNumber": 4, "x": 1, "y": 99},
+        {"curveNumber": 0, "x": 1, "y": 1},
+    ):
+        result = cb.handle_click(
+            {"points": [point], "ctrl": True},
+            0.5,
+            full[2],
+            cache,
+            full[8],
+            full[9],
+        )
+        assert result == (cb.no_update,) * 4
+
+
+def test_cells_cleared_on_window_change() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[3]
+    _full_recalc(store, cache, props)
+    cells = [[1, 0], [2, 1]]
+
+    order = _full_recalc(
+        store,
+        cache,
+        props,
+        triggered_id="id-order-select",
+        sel_order="2",
+        selected_cells=cells,
+    )
+    assert order[9] == []
+
+    hist = _full_recalc(
+        store,
+        cache,
+        props,
+        triggered_id="id-hist-back",
+        hist_back=2,
+        selected_cells=cells,
+    )
+    assert hist[9] == []
+
+
+def test_cells_pruned_on_matrix_shrink() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[3]
+    _full_recalc(store, cache, props)
+    cells = [[0, 0], [4, 1], [3, 2]]
+
+    result = _full_recalc(
+        store,
+        cache,
+        props,
+        triggered_id="id-matrix-size",
+        m_size=3,
+        selected_cells=cells,
+    )
+    assert result[9] == [[0, 0]]
+
+
+def test_cells_kept_on_track_change() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[3]
+    _full_recalc(store, cache, props)
+    cells = [[1, 0]]
+
+    result = _full_recalc(
+        store,
+        cache,
+        props,
+        triggered_id="id-track-select",
+        sel_track="2",
+        selected_cells=cells,
+    )
+    assert result[9] == cells
+    shapes = next(
+        op["params"]["value"]
+        for op in result[0].to_plotly_json()["operations"]
+        if op["location"] == ["layout", "shapes"]
+    )
+    assert shapes[-1]["fillcolor"] == "white"

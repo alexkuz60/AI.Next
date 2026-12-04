@@ -409,6 +409,8 @@ def build_layout(
         [
             dcc.Store(id="id-file-props-store", data=file_props),
             dcc.Store(id="id-calc-store", data=calc_store),
+            dcc.Store(id="id-cell-store", data=[]),
+            dcc.Store(id="id-matrix-click-store"),
             dmc.Grid(
                 [
                     dmc.GridCol(
