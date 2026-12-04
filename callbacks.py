@@ -16,7 +16,7 @@ import libgraphs as lg
 import pipeline
 from layout import fileInfoCard, historyContent, mode_icon, mrTableData
 from markers_store import MarkerStore, archive_digest
-from state import CalcCache, FileEntry, FileStore
+from state import CalcCache, FileEntry, FileStore, HistoryCache
 
 NO_UPDATE_14 = (no_update,) * 14
 NO_UPDATE_9 = (no_update,) * 9
@@ -491,10 +491,21 @@ def handle_history(
     min_matrices: int | None,
     bucket: int = 100,
     split_hist: int = 500,
+    cache: HistoryCache | None = None,
 ) -> list:
-    """Build the aggregated history tab from the marker database."""
+    """Build the aggregated history tab from the marker database.
+
+    Results are cached per filter combination until the database changes.
+    """
     if marker_store is None:
         return [dmc.Alert("Хранилище маркеров недоступно", color="red")]
+
+    threshold = max(1, int(min_matrices or 1))
+    key = (str(order_value), threshold, int(bucket), int(split_hist))
+    if cache is not None:
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
 
     df = am.load_occurrences(marker_store)
     runs = marker_store.run_stats()
@@ -513,7 +524,6 @@ def handle_history(
     if order_value not in (None, "all"):
         df = df[df["order_index"] == int(order_value) - 1]
 
-    threshold = max(1, int(min_matrices or 1))
     table = am.marker_table(df, threshold) if not df.empty else pd.DataFrame()
     top = table.head(15)
     fig_fav = lg.drawFavChart(top)
@@ -554,7 +564,7 @@ def handle_history(
         if not df.empty
         else pd.DataFrame()
     )
-    return historyContent(
+    children = historyContent(
         summary,
         display,
         fig_fav,
@@ -567,6 +577,9 @@ def handle_history(
         robust_df=robust_df,
         runs_df=marker_store.runs_table(20),
     )
+    if cache is not None:
+        cache.put(key, children)
+    return children
 
 
 def handle_collect(
@@ -578,6 +591,7 @@ def handle_collect(
     store: FileStore,
     marker_store: MarkerStore | None,
     min_matrices: int | None = None,
+    cache: HistoryCache | None = None,
 ) -> tuple:
     """Collect ``matrix_hist`` matrices into the history database."""
     if not n_clicks or not file_props or marker_store is None:
@@ -603,7 +617,9 @@ def handle_collect(
             deep_mode=int(file_props.get("deep_mode", 0)),
             orders=entry.orders,
         )
-        children = handle_history(marker_store, "all", min_matrices)
+        if cache is not None:
+            cache.clear()
+        children = handle_history(marker_store, "all", min_matrices, cache=cache)
         error_text, error_style = _ok()
         return children, error_text, error_style
     except Exception as exc:
@@ -617,12 +633,17 @@ def handle_clear_db(
     triggered_id: str | None,
     marker_store: MarkerStore | None,
     min_matrices: int | None = None,
+    cache: HistoryCache | None = None,
 ) -> tuple:
     """Clear the marker database after confirmation."""
     if triggered_id == "id-but-clear-confirm" and confirm_clicks:
         if marker_store is not None:
             marker_store.clear_all()
-            return False, handle_history(marker_store, "all", min_matrices)
+            if cache is not None:
+                cache.clear()
+            return False, handle_history(
+                marker_store, "all", min_matrices, cache=cache
+            )
         return False, no_update
     return False, no_update
 
@@ -632,6 +653,7 @@ def register_callbacks(
     store: FileStore,
     calc_cache: CalcCache,
     marker_store: MarkerStore | None = None,
+    history_cache: HistoryCache | None = None,
 ) -> None:
     """Register all Dash callbacks on the application instance."""
 
@@ -802,11 +824,14 @@ def register_callbacks(
                 store,
                 marker_store,
                 min_matrices,
+                history_cache,
             )
         if ctx.triggered_id == "id-tabs" and _tab != "history":
             return no_update, no_update, no_update
         return (
-            handle_history(marker_store, order_value, min_matrices),
+            handle_history(
+                marker_store, order_value, min_matrices, cache=history_cache
+            ),
             no_update,
             no_update,
         )
@@ -834,4 +859,5 @@ def register_callbacks(
             ctx.triggered_id,
             marker_store,
             min_matrices,
+            history_cache,
         )

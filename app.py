@@ -10,7 +10,7 @@ import pipeline
 from callbacks import _view_revision, register_callbacks
 from layout import build_layout
 from markers_store import MarkerStore, archive_digest
-from state import CalcCache, FileEntry, FileStore
+from state import CalcCache, FileEntry, FileStore, HistoryCache
 
 
 def create_app() -> Dash:
@@ -116,6 +116,7 @@ def create_app() -> Dash:
         "sorted": config.STARTUP_SORTED,
     }
     calc_store = {"calc_id": calc_id, "track_num": track_num}
+    history_cache = HistoryCache()
 
     app = Dash(
         __name__,
@@ -155,5 +156,5 @@ def create_app() -> Dash:
         forceColorScheme="dark",
     )
 
-    register_callbacks(app, store, calc_cache, marker_store)
+    register_callbacks(app, store, calc_cache, marker_store, history_cache)
     return app

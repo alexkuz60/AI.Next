@@ -43,6 +43,37 @@ class FileStore:
         return entry
 
 
+class HistoryCache:
+    """LRU cache of rendered history tab bodies.
+
+    Entries stay valid until the marker database changes, so ``clear`` is
+    called after a collection run or a database wipe.
+    """
+
+    def __init__(self, max_items: int = 8) -> None:
+        self._items: OrderedDict[tuple, list] = OrderedDict()
+        self._max_items = max_items
+
+    def get(self, key: tuple) -> list | None:
+        value = self._items.get(key)
+        if value is not None:
+            self._items.move_to_end(key)
+        return value
+
+    def put(self, key: tuple, value: list) -> list:
+        self._items[key] = value
+        self._items.move_to_end(key)
+        while len(self._items) > self._max_items:
+            self._items.popitem(last=False)
+        return value
+
+    def clear(self) -> None:
+        self._items.clear()
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+
 class CalcCache:
     """LRU cache for computed cores, addressable by id or by parameter key."""
 
