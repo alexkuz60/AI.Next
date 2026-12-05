@@ -430,7 +430,7 @@ def build_layout(
         [
             dcc.Store(id="id-file-props-store", data=file_props),
             dcc.Store(id="id-calc-store", data=calc_store),
-            dcc.Store(id="id-cell-store", data=[]),
+            dcc.Store(id="id-cell-store", data={}),
             dcc.Store(id="id-matrix-click-store"),
             dmc.Grid(
                 [
@@ -582,13 +582,36 @@ def build_layout(
                         [
                             dmc.Stack(
                                 [
-                                    dmc.Text("Prognosis.Next:", fw="bolder"),
+                                    dmc.Group(
+                                        [
+                                            dmc.Text("Next:", fw="bolder"),
+                                            dmc.Checkbox(
+                                                id="id-chances-all-orders",
+                                                label="All orders",
+                                                size="xs",
+                                                checked=False,
+                                            ),
+                                        ],
+                                        justify="space-between",
+                                        gap="xs",
+                                        wrap="nowrap",
+                                    ),
+                                    dmc.MultiSelect(
+                                        id="id-chances-methods",
+                                        data=ld.chancesMethodsData(False),
+                                        value=[ld.CHANCE_METHOD_TEST],
+                                        size="xs",
+                                        w="100%",
+                                        clearable=False,
+                                        hidePickedOptions=True,
+                                        comboboxProps={"withinPortal": False},
+                                    ),
                                     dcc.Loading(
                                         dcc.Graph(figure=fig_chances, id="id-chances"),
                                         type="circle",
                                     ),
                                 ],
-                                align="left",
+                                align="stretch",
                                 gap="5",
                             )
                         ],

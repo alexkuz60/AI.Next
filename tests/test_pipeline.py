@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 import pipeline
 
@@ -58,6 +59,32 @@ def test_chances_figure_follows_winner(csv_4x20: np.ndarray) -> None:
     assert fig0.to_json() != fig1.to_json()
     assert [shape.y0 for shape in fig0.layout.shapes] == [7, 3]
     assert [shape.y0 for shape in fig1.layout.shapes] == [7, 9]
+
+
+def test_chances_for_methods_sums(csv_4x20: np.ndarray) -> None:
+    core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
+    cells = [[0, 0], [10, 1]]
+
+    test_only = pipeline.chances_for_methods(
+        core.chances, core.sum_tracks, ["test-marker"], cells
+    )
+    homo_only = pipeline.chances_for_methods(
+        core.chances, core.sum_tracks, ["homo"], cells
+    )
+    both = pipeline.chances_for_methods(
+        core.chances, core.sum_tracks, ["test-marker", "homo"], cells
+    )
+
+    assert both == pytest.approx(np.asarray(test_only) + np.asarray(homo_only))
+    assert sum(homo_only) == pytest.approx(1.0)
+
+
+def test_compute_chances_matches_core(csv_4x20: np.ndarray) -> None:
+    core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
+    chances, sum_tracks = pipeline.compute_chances(csv_4x20[1:201, 0], 200, 20)
+
+    assert chances == pytest.approx(core.chances)
+    assert np.array_equal(sum_tracks, core.sum_tracks)
 
 
 def test_chances_lines_match_archive_top_row(csv_4x20: np.ndarray) -> None:

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import base64
 
+import pytest
 from dash import Patch
 
 import callbacks as cb
-from state import CalcCache, FileStore
+from state import CalcCache, ChancesCache, FileStore
 
 
 def _content(text: str) -> str:
@@ -26,7 +27,7 @@ def test_upload_and_recalc() -> None:
     assert len(result) == 15
     assert result[12] == ""
     assert result[13]["display"] == "none"
-    assert result[14] == []
+    assert result[14] == {}
     props = result[3]
     assert props["nums"] == 12
     assert props["orders"] == 2
@@ -53,7 +54,7 @@ def test_upload_and_recalc() -> None:
     assert [cell.children for cell in head][:2] == ["track", "max deep"]
     assert recalc[1].layout.shapes[-1].line.color == "white"
     assert [item["value"] for item in recalc[5]] == [str(i + 1) for i in range(12)]
-    assert recalc[9] == []
+    assert recalc[9] == {}
 
     patch, deep, props_after, cells = cb.handle_click(
         {"points": [{"curveNumber": 4, "y": 1}]},
@@ -67,7 +68,6 @@ def test_upload_and_recalc() -> None:
     assert deep == 1
     assert props_after["deep"] == 1
     assert cells is cb.no_update
-
 
 def test_upload_rejects_text() -> None:
     store = FileStore()
@@ -270,7 +270,7 @@ def test_ctrl_click_toggles_cell() -> None:
     assert isinstance(patch, Patch)
     assert deep is cb.no_update
     assert props_after is cb.no_update
-    assert cells == [[2, 1]]
+    assert cells == {"1": [[2, 1]]}
 
     shapes = next(
         op["params"]["value"]
@@ -284,7 +284,7 @@ def test_ctrl_click_toggles_cell() -> None:
     assert shapes[-1]["y1"] == 1.5
 
     again = cb.handle_click(click, 0.5, full[2], cache, full[8], cells)
-    assert again[3] == []
+    assert again[3] == {"1": []}
 
 
 def test_ctrl_click_outside_matrix_is_ignored() -> None:
@@ -311,7 +311,7 @@ def test_cells_cleared_on_window_change() -> None:
     store, cache = FileStore(), CalcCache()
     props = _upload(store, cache)[3]
     _full_recalc(store, cache, props)
-    cells = [[1, 0], [2, 1]]
+    cells = {"1": [[1, 0], [2, 1]]}
 
     order = _full_recalc(
         store,
@@ -321,7 +321,7 @@ def test_cells_cleared_on_window_change() -> None:
         sel_order="2",
         selected_cells=cells,
     )
-    assert order[9] == []
+    assert order[9] == cells
 
     hist = _full_recalc(
         store,
@@ -331,14 +331,43 @@ def test_cells_cleared_on_window_change() -> None:
         hist_back=2,
         selected_cells=cells,
     )
-    assert hist[9] == []
+    assert hist[9] == {}
+
+
+def test_cells_kept_per_order() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[3]
+    _full_recalc(store, cache, props)
+    cells = {"1": [[1, 0]], "2": [[2, 1]]}
+
+    second = _full_recalc(
+        store,
+        cache,
+        props,
+        triggered_id="id-order-select",
+        sel_order="2",
+        selected_cells=cells,
+    )
+    assert second[9] == cells
+    assert second[0].layout.shapes[-1].x0 == 1.5
+
+    first = _full_recalc(
+        store,
+        cache,
+        props,
+        triggered_id="id-order-select",
+        sel_order="1",
+        selected_cells=cells,
+    )
+    assert first[9] == cells
+    assert first[0].layout.shapes[-1].x0 == 0.5
 
 
 def test_cells_pruned_on_matrix_shrink() -> None:
     store, cache = FileStore(), CalcCache()
     props = _upload(store, cache)[3]
     _full_recalc(store, cache, props)
-    cells = [[0, 0], [4, 1], [3, 2]]
+    cells = {"1": [[0, 0], [4, 1], [3, 2]]}
 
     result = _full_recalc(
         store,
@@ -348,14 +377,75 @@ def test_cells_pruned_on_matrix_shrink() -> None:
         m_size=3,
         selected_cells=cells,
     )
-    assert result[9] == [[0, 0]]
+    assert result[9] == {"1": [[0, 0]]}
+
+
+def test_sync_chance_methods_disables_homo_without_cells() -> None:
+    data, value = cb.sync_chance_methods([], ["test-marker", "homo"])
+    assert [item.get("disabled", False) for item in data] == [False, True]
+    assert value == ["test-marker"]
+
+    data, value = cb.sync_chance_methods([[1, 0]], ["test-marker"])
+    assert [item.get("disabled", False) for item in data] == [False, False]
+    assert value is cb.no_update
+
+    data, value = cb.sync_chance_methods(
+        {"1": [[1, 0]], "2": []}, ["test-marker", "homo"], 2
+    )
+    assert [item.get("disabled", False) for item in data] == [False, True]
+    assert value == ["test-marker"]
+
+
+def test_handle_chances_sums_methods_and_orders() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[3]
+    full = _full_recalc(store, cache, props)
+    chances_cache = ChancesCache()
+
+    single = cb.handle_chances(
+        ["test-marker", "homo"],
+        False,
+        [[0, 0]],
+        full[2],
+        "1",
+        props,
+        1,
+        5,
+        cache,
+        store,
+        chances_cache,
+    )
+    total = cb.handle_chances(
+        ["test-marker", "homo"],
+        True,
+        [[0, 0]],
+        full[2],
+        "1",
+        props,
+        1,
+        5,
+        cache,
+        store,
+        chances_cache,
+    )
+
+    assert sum(single.data[0].x) == pytest.approx(100.0)
+    assert sum(total.data[0].x) == pytest.approx(100.0)
+    assert list(single.data[0].x) != list(total.data[0].x)
+    assert len(chances_cache) == 2
+    assert (
+        cb.handle_chances(
+            ["test-marker"], False, [], None, "1", props, 1, 5, cache, store
+        )
+        is cb.no_update
+    )
 
 
 def test_cells_kept_on_track_change() -> None:
     store, cache = FileStore(), CalcCache()
     props = _upload(store, cache)[3]
     _full_recalc(store, cache, props)
-    cells = [[1, 0]]
+    cells = {"1": [[1, 0]]}
 
     result = _full_recalc(
         store,

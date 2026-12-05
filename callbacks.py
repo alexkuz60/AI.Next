@@ -17,13 +17,13 @@ import libgraphs as lg
 import pipeline
 from layout import fileInfoCard, historyContent, mode_icon, mrTableData
 from markers_store import MarkerStore, archive_digest
-from state import CalcCache, FileEntry, FileStore, HistoryCache
+from state import CalcCache, ChancesCache, FileEntry, FileStore, HistoryCache
 
 NO_UPDATE_15 = (no_update,) * 15
 NO_UPDATE_10 = (no_update,) * 10
 
 # Triggers that move the matrix window: the picked cells no longer apply.
-CELL_RESET_TRIGGERS = ("id-order-select", "id-hist-back")
+CELL_RESET_TRIGGERS = ("id-hist-back",)
 
 
 def _view_revision(
@@ -145,6 +145,47 @@ def _prune_cells(
     return result
 
 
+def _cells_for_order(
+    cell_store: dict | Sequence[Sequence[int]] | None,
+    order: int,
+) -> list[list[int]]:
+    """Picked cells of one order (1-based) from the per-order cell store.
+
+    A plain list is accepted as the cells of the current order, so a store
+    written before the per-order layout still loads.
+    """
+    if isinstance(cell_store, dict):
+        value = cell_store.get(str(int(order)), [])
+    else:
+        value = cell_store or []
+    return [list(item) for item in value or ()]
+
+
+def _cells_store(
+    cell_store: dict | Sequence[Sequence[int]] | None,
+    order: int,
+    cells: Sequence[Sequence[int]],
+) -> dict:
+    """Write the cells of one order back into the per-order cell store."""
+    store = dict(cell_store) if isinstance(cell_store, dict) else {}
+    store[str(int(order))] = [list(item) for item in cells]
+    return store
+
+
+def _prune_cell_store(
+    cell_store: dict | Sequence[Sequence[int]] | None,
+    matrix_size: int,
+    deep_count: int,
+) -> dict:
+    """Prune the picked cells of every order against the current window."""
+    if not isinstance(cell_store, dict):
+        return {}
+    return {
+        key: _prune_cells(value, matrix_size, deep_count)
+        for key, value in cell_store.items()
+    }
+
+
 def _cell_patch(
     core: pipeline.CoreResult,
     deep: int,
@@ -169,6 +210,129 @@ def _cell_patch(
     return patch
 
 
+def _order_chances(
+    entry: FileEntry,
+    upload_id: str | None,
+    order: int,
+    hist_back: int,
+    matrix_size: int,
+    chances_cache: ChancesCache | None,
+) -> tuple[list[float], np.ndarray]:
+    """Test-Marker chances of one order, cached per matrix window."""
+    key = (upload_id, int(order), int(hist_back), int(matrix_size))
+    cached = chances_cache.get(key) if chances_cache is not None else None
+    if cached is not None:
+        return cached
+
+    start = max(0, int(hist_back))
+    stop = min(entry.data.shape[0], start + int(matrix_size))
+    order_data = entry.data[start:stop, int(order)]
+    value = pipeline.compute_chances(order_data, order_data.size, entry.nums)
+    if chances_cache is not None:
+        chances_cache.put(key, value)
+    return value
+
+
+def _chances_values(
+    core: pipeline.CoreResult,
+    methods: Sequence[str] | None,
+    cells: Sequence[Sequence[int]] | None,
+    all_orders: bool,
+    entry: FileEntry | None,
+    upload_id: str | None,
+    order: int,
+    hist_back: int,
+    matrix_size: int,
+    chances_cache: ChancesCache | None,
+) -> list[float]:
+    """Chances of the selected methods, summed over tracks and optionally orders."""
+    picked = tuple(methods or (ld.CHANCE_METHOD_TEST,))
+    picked_cells = tuple(cells or ())
+    if not all_orders or entry is None:
+        return pipeline.chances_for_methods(
+            core.chances, core.sum_tracks, picked, picked_cells
+        )
+
+    total = np.zeros(core.max_nums, dtype=float)
+    for idx in range(entry.orders):
+        chances, sum_tracks = _order_chances(
+            entry, upload_id, idx, hist_back, matrix_size, chances_cache
+        )
+        total += np.asarray(
+            pipeline.chances_for_methods(chances, sum_tracks, picked, picked_cells),
+            dtype=float,
+        )
+    return total.tolist()
+
+
+def handle_chances(
+    methods: Sequence[str] | None,
+    all_orders: bool | None,
+    selected_cells: Sequence[Sequence[int]] | None,
+    calc_store: dict | None,
+    sel_order: str | None,
+    file_props: dict | None,
+    hist_back: int | None,
+    matrix_size: int | None,
+    calc_cache: CalcCache,
+    store: FileStore,
+    chances_cache: ChancesCache | None = None,
+) -> object:
+    """Rebuild the chances figure for the selected methods and order scope."""
+    if not calc_store or not file_props:
+        return no_update
+
+    core = calc_cache.get(calc_store.get("calc_id"))
+    if core is None:
+        return no_update
+
+    entry = store.get(file_props.get("upload_id"))
+    order = max(0, int(sel_order or 1) - 1)
+    if entry is not None:
+        order = min(order, entry.orders - 1)
+
+    win_tracks = (
+        [ld.winnerTrack(entry.data, int(hist_back or 0), o) for o in range(entry.orders)]
+        if entry is not None
+        else []
+    )
+    win_track = win_tracks[order] if order < len(win_tracks) else None
+    other_win_tracks = [
+        track
+        for idx, track in enumerate(win_tracks)
+        if idx != order and track is not None
+    ]
+
+    chances = _chances_values(
+        core,
+        methods,
+        _cells_for_order(selected_cells, order + 1),
+        bool(all_orders),
+        entry,
+        file_props.get("upload_id"),
+        order,
+        int(hist_back or 0),
+        int(matrix_size or core.matrix_size),
+        chances_cache,
+    )
+    return pipeline.build_chances_figure(core, win_track, other_win_tracks, chances)
+
+
+def sync_chance_methods(
+    cells: dict | Sequence[Sequence[int]] | None,
+    methods: Sequence[str] | None,
+    order: int = 1,
+) -> tuple[list[dict], object]:
+    """Enable Homo's only while cells are picked and drop it when they are gone."""
+    has_cells = bool(_cells_for_order(cells, order))
+    data = ld.chancesMethodsData(has_cells)
+    current = list(methods or (ld.CHANCE_METHOD_TEST,))
+    if not has_cells and ld.CHANCE_METHOD_HOMO in current:
+        rest = [item for item in current if item != ld.CHANCE_METHOD_HOMO]
+        return data, rest or [ld.CHANCE_METHOD_TEST]
+    return data, no_update
+
+
 def handle_upload(
     contents: str | None,
     filename: str | None,
@@ -177,6 +341,9 @@ def handle_upload(
     store: FileStore,
     calc_cache: CalcCache,
     marker_store: MarkerStore | None = None,
+    methods: Sequence[str] | None = None,
+    all_orders: bool = False,
+    chances_cache: ChancesCache | None = None,
 ) -> tuple:
     """Parse an uploaded CSV, store it server-side and rebuild all figures."""
     if not contents or not filename:
@@ -203,6 +370,7 @@ def handle_upload(
         upload_id = store.put(
             FileEntry(filename=filename, data=csv_arr, nums=max_nums, orders=max_order)
         )
+        entry = store.get(upload_id)
         order_data = csv_arr[h_back: h_back + matrix_size, order]
         win_tracks = [
             ld.winnerTrack(csv_arr, h_back, o) for o in range(max_order)
@@ -252,6 +420,18 @@ def handle_upload(
             bool(sorted_flag),
         )
         calc_id = calc_cache.put(core, key=key)
+        chances = _chances_values(
+            core,
+            methods,
+            (),
+            bool(all_orders),
+            entry,
+            upload_id,
+            order,
+            h_back,
+            matrix_size,
+            chances_cache,
+        )
         fig_matrix, fig_chances = pipeline.build_figures(
             core,
             [0.5, 0.5],
@@ -260,6 +440,7 @@ def handle_upload(
             win_track,
             other_win_tracks,
             _view_revision({"upload_id": upload_id}, order, h_back, matrix_size, sorted_flag),
+            chances=chances,
         )
 
         props = {
@@ -290,7 +471,7 @@ def handle_upload(
             mrTableData(core.mr_table, win_track, core.track_max_deep),
             error_text,
             error_style,
-            [],
+            {},
         )
     except Exception as exc:
         error_text, error_style = _error(f"Не удалось загрузить файл: {exc}")
@@ -316,12 +497,16 @@ def handle_recalc(
     calc_cache: CalcCache,
     marker_store: MarkerStore | None = None,
     selected_cells: Sequence[Sequence[int]] | None = None,
+    methods: Sequence[str] | None = None,
+    all_orders: bool = False,
+    chances_cache: ChancesCache | None = None,
 ) -> tuple:
     """Recalculate figures when any matrix parameter changes.
 
     Window changes rebuild both figures.  Track, balance and depth changes only
     patch the affected traces/axes, so the heatmaps are not re-sent.  Picked
-    cells are cleared when the window moves and pruned when it shrinks.
+    cells are kept per order: switching the order loads that order's marks,
+    while a moved history window clears them and a shrunken matrix prunes them.
     """
     if not triggered_id or not file_props:
         return NO_UPDATE_10
@@ -373,11 +558,12 @@ def handle_recalc(
         core = replace(core, track_num=track_num)
         deep = min(deep, len(core.levels_fft) - 1)
         calc_id = calc_cache.put(core, key=key)
-        cells = (
-            []
-            if triggered_id in CELL_RESET_TRIGGERS
-            else _prune_cells(selected_cells, m_size, len(core.levels_fft))
+        cells_store = _prune_cell_store(
+            selected_cells, m_size, len(core.levels_fft)
         )
+        if triggered_id in CELL_RESET_TRIGGERS:
+            cells_store = {}
+        cells = _cells_for_order(cells_store, order + 1)
 
         if triggered_id in VIEW_TRIGGERS:
             if triggered_id == "id-track-select":
@@ -391,10 +577,10 @@ def handle_recalc(
                     no_update,
                     no_update,
                     no_update,
-                    cells,
+                    cells_store,
                 )
             if triggered_id == "id-slider-balance":
-                return (_balance_patch(balance),) + (no_update,) * 8 + (cells,)
+                return (_balance_patch(balance),) + (no_update,) * 8 + (cells_store,)
             if deep == int(file_props.get("deep", 0)):
                 return NO_UPDATE_10
             return (
@@ -407,7 +593,7 @@ def handle_recalc(
                 no_update,
                 no_update,
                 {**file_props, "deep": deep},
-                cells,
+                cells_store,
             )
 
         win_tracks = [
@@ -450,6 +636,18 @@ def handle_recalc(
             other_win_tracks,
             _view_revision(file_props, order, h_back, m_size, sorted_flag),
             cells,
+            _chances_values(
+                core,
+                methods,
+                cells,
+                bool(all_orders),
+                entry,
+                file_props.get("upload_id"),
+                order,
+                h_back,
+                m_size,
+                chances_cache,
+            ),
         )
 
         error_text, error_style = _ok()
@@ -465,7 +663,7 @@ def handle_recalc(
             error_text,
             error_style,
             {**file_props, "deep": deep},
-            cells,
+            cells_store,
         )
     except Exception as exc:
         error_text, error_style = _error(f"Ошибка пересчёта: {exc}")
@@ -478,7 +676,8 @@ def handle_click(
     calc_store: dict | None,
     calc_cache: CalcCache,
     file_props: dict | None,
-    selected_cells: Sequence[Sequence[int]] | None = None,
+    selected_cells: dict | Sequence[Sequence[int]] | None = None,
+    order: int | None = None,
 ) -> tuple:
     """Handle a click on the matrix figure.
 
@@ -502,7 +701,11 @@ def handle_click(
     track_num = max(0, min(track_num, len(core.tracks_points) - 1))
     core = replace(core, track_num=track_num)
     deep = max(0, min(int(file_props.get("deep", 0)), len(core.levels_fft) - 1))
-    cells = _prune_cells(selected_cells, core.matrix_size, len(core.levels_fft))
+    order_num = max(1, int(order or 1))
+    cells_store = _prune_cell_store(
+        selected_cells, core.matrix_size, len(core.levels_fft)
+    )
+    cells = _cells_for_order(cells_store, order_num)
 
     if click_data.get("ctrl"):
         try:
@@ -523,7 +726,7 @@ def handle_click(
             _cell_patch(core, deep, track_num, balance, cells),
             no_update,
             no_update,
-            cells,
+            _cells_store(cells_store, order_num, cells),
         )
 
     deep = int(point.get("y", 0))
@@ -751,6 +954,7 @@ def register_callbacks(
     calc_cache: CalcCache,
     marker_store: MarkerStore | None = None,
     history_cache: HistoryCache | None = None,
+    chances_cache: ChancesCache | None = None,
 ) -> None:
     """Register all Dash callbacks on the application instance."""
 
@@ -774,11 +978,22 @@ def register_callbacks(
         State("id-upload", "filename"),
         State("id-switch-sort", "checked"),
         State("id-file-props-store", "data"),
+        State("id-chances-methods", "value"),
+        State("id-chances-all-orders", "checked"),
         prevent_initial_call=True,
     )
-    def upload_file(contents, filename, sorted_flag, file_props):
+    def upload_file(contents, filename, sorted_flag, file_props, methods, all_orders):
         return handle_upload(
-            contents, filename, sorted_flag, file_props, store, calc_cache, marker_store
+            contents,
+            filename,
+            sorted_flag,
+            file_props,
+            store,
+            calc_cache,
+            marker_store,
+            methods,
+            bool(all_orders),
+            chances_cache,
         )
 
     @app.callback(
@@ -803,6 +1018,8 @@ def register_callbacks(
         Input("id-markov-deep", "value"),
         State("id-file-props-store", "data"),
         State("id-cell-store", "data"),
+        State("id-chances-methods", "value"),
+        State("id-chances-all-orders", "checked"),
         prevent_initial_call=True,
     )
     def recalc_matrix(
@@ -817,6 +1034,8 @@ def register_callbacks(
         deep,
         file_props,
         selected_cells,
+        methods,
+        all_orders,
     ):
         return handle_recalc(
             ctx.triggered_id,
@@ -834,6 +1053,56 @@ def register_callbacks(
             calc_cache,
             marker_store,
             selected_cells,
+            methods,
+            bool(all_orders),
+            chances_cache,
+        )
+
+    @app.callback(
+        Output("id-chances-methods", "data"),
+        Output("id-chances-methods", "value", allow_duplicate=True),
+        Input("id-cell-store", "data"),
+        Input("id-order-select", "value"),
+        State("id-chances-methods", "value"),
+        prevent_initial_call=True,
+    )
+    def sync_methods(cells, sel_order, methods):
+        return sync_chance_methods(cells, methods, int(sel_order or 1))
+
+    @app.callback(
+        Output("id-chances", "figure", allow_duplicate=True),
+        Input("id-chances-methods", "value"),
+        Input("id-chances-all-orders", "checked"),
+        Input("id-cell-store", "data"),
+        Input("id-calc-store", "data"),
+        Input("id-order-select", "value"),
+        State("id-file-props-store", "data"),
+        State("id-hist-back", "value"),
+        State("id-matrix-size", "value"),
+        prevent_initial_call=True,
+    )
+    def update_chances(
+        methods,
+        all_orders,
+        cells,
+        calc_store,
+        sel_order,
+        file_props,
+        hist_back,
+        m_size,
+    ):
+        return handle_chances(
+            methods,
+            all_orders,
+            cells,
+            calc_store,
+            sel_order,
+            file_props,
+            hist_back,
+            m_size,
+            calc_cache,
+            store,
+            chances_cache,
         )
 
     @app.callback(
@@ -846,11 +1115,18 @@ def register_callbacks(
         State("id-calc-store", "data"),
         State("id-file-props-store", "data"),
         State("id-cell-store", "data"),
+        State("id-order-select", "value"),
         prevent_initial_call=True,
     )
-    def update_level_on_click(click_data, slider_val, calc_store, file_props, cells):
+    def update_level_on_click(click_data, slider_val, calc_store, file_props, cells, sel_order):
         return handle_click(
-            click_data, slider_val, calc_store, calc_cache, file_props, cells
+            click_data,
+            slider_val,
+            calc_store,
+            calc_cache,
+            file_props,
+            cells,
+            int(sel_order or 1),
         )
 
     @app.callback(

@@ -78,6 +78,13 @@ def test_draw_chances_bar_without_winner() -> None:
     assert len(fig.layout.shapes or ()) == 0
 
 
+def test_draw_chances_bar_autoscales_x() -> None:
+    fig = lg.drawChancesBar([1, 2, 3], 3, 1)
+    assert fig.layout.xaxis.autorange is True
+    assert fig.layout.xaxis.range is None
+    assert "autoscale" not in (fig.layout.modebar.remove or ())
+
+
 def test_cell_shapes_cover_one_matrix_cell() -> None:
     shapes = lg.cell_shapes([[2, 3]])
     assert len(shapes) == 1

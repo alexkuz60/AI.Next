@@ -74,6 +74,37 @@ class HistoryCache:
         return len(self._items)
 
 
+class ChancesCache:
+    """LRU cache of per-order prognosis chances and cumulative tables.
+
+    Keyed by ``(upload_id, order, hist_back, matrix_size)``; the checkbox that
+    totals chances over all orders reuses these entries instead of recomputing
+    every order on each redraw.
+    """
+
+    def __init__(self, max_items: int = 64) -> None:
+        self._items: OrderedDict[tuple, tuple[list[float], np.ndarray]] = OrderedDict()
+        self._max_items = max_items
+
+    def get(self, key: tuple) -> tuple[list[float], np.ndarray] | None:
+        value = self._items.get(key)
+        if value is not None:
+            self._items.move_to_end(key)
+        return value
+
+    def put(
+        self, key: tuple, value: tuple[list[float], np.ndarray]
+    ) -> tuple[list[float], np.ndarray]:
+        self._items[key] = value
+        self._items.move_to_end(key)
+        while len(self._items) > self._max_items:
+            self._items.popitem(last=False)
+        return value
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+
 class CalcCache:
     """LRU cache for computed cores, addressable by id or by parameter key."""
 

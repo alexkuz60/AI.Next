@@ -116,3 +116,29 @@ def test_calc_inverse_matrix_shape() -> None:
     order_data = np.array([1, 2, 1, 3])
     matrix_f = ld.calcInverseMatrix(order_data[::-1], 4, 3, 3)
     assert matrix_f.shape == (3, 4)
+
+
+def test_homo_prognosis_shares_cells() -> None:
+    sum_tracks = np.zeros((3, 6), dtype=int)
+    sum_tracks[0] = [1, 1, 1, 1, 1, 1]
+    sum_tracks[1] = [2, 2, 0, 0, 0, 2]
+    sum_tracks[2] = [0, 0, 0, 0, 0, 3]
+
+    chances = ld.homoPrognosis(sum_tracks, [[0, 1], [1, 2], [2, 3]])
+
+    assert chances == pytest.approx([0.2, 0.2, 0.1, 0.1, 0.1, 0.3])
+
+
+def test_homo_prognosis_without_cells() -> None:
+    sum_tracks = np.zeros((2, 4), dtype=int)
+    assert ld.homoPrognosis(sum_tracks, []) == [0.0, 0.0, 0.0, 0.0]
+    assert ld.homoPrognosis(sum_tracks, [[9, 9]]) == [0.0, 0.0, 0.0, 0.0]
+
+
+def test_chances_methods_data_disables_homo() -> None:
+    assert [
+        item.get("disabled", False) for item in ld.chancesMethodsData(False)
+    ] == [False, True]
+    assert [
+        item.get("disabled", False) for item in ld.chancesMethodsData(True)
+    ] == [False, False]

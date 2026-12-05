@@ -95,6 +95,41 @@ def compute_core(
     )
 
 
+def compute_chances(
+    order_data: np.ndarray,
+    matrix_size: int,
+    max_nums: int,
+) -> tuple[list[float], np.ndarray]:
+    """Test-Marker chances and the cumulative table of one matrix window.
+
+    A light version of :func:`compute_core` for the per-order totals of the
+    chances figure: no FFT, no inverse matrix, no marker table.
+    """
+    mark_tracks, sum_tracks = ld.calcAllTracks(order_data, matrix_size, max_nums)
+    max_deep = int(np.max(sum_tracks)) + 1
+    passport_h = ld.calcPassport(sum_tracks, max_deep)
+    _, leap_points = ld.extract_all_tracks(mark_tracks, sum_tracks)
+    _, leaps_zones = ld.calcLeapPoints(passport_h, leap_points)
+    matrix_levels, diff_waves = ld.calcWavesForDeepLevels(passport_h, max_deep)
+    prognosis = ld.matchPrognosis(diff_waves, matrix_levels, leaps_zones, max_nums)
+    return prognosis.chances, sum_tracks
+
+
+def chances_for_methods(
+    chances: Sequence[float],
+    sum_tracks: np.ndarray,
+    methods: Sequence[str] = (ld.CHANCE_METHOD_TEST,),
+    selected_cells: Sequence[Sequence[int]] = (),
+) -> list[float]:
+    """Sum the chances of the selected prognosis methods track by track."""
+    total = np.zeros(len(chances), dtype=float)
+    if ld.CHANCE_METHOD_TEST in methods:
+        total += np.asarray(chances, dtype=float)
+    if ld.CHANCE_METHOD_HOMO in methods:
+        total += np.asarray(ld.homoPrognosis(sum_tracks, selected_cells), dtype=float)
+    return total.tolist()
+
+
 def build_matrix_figure(
     core: CoreResult,
     subplots_balance: list[float],
@@ -131,10 +166,14 @@ def build_chances_figure(
     core: CoreResult,
     win_track: int | None = None,
     other_win_tracks: Sequence[int] = (),
+    chances: Sequence[float] | None = None,
 ) -> object:
     """Build the prognosis bar figure for a computed core."""
     return lg.drawChancesBar(
-        core.chances, core.max_nums, win_track, other_win_tracks
+        core.chances if chances is None else chances,
+        core.max_nums,
+        win_track,
+        other_win_tracks,
     )
 
 
@@ -147,6 +186,7 @@ def build_figures(
     other_win_tracks: Sequence[int] = (),
     uirevision: str | None = None,
     selected_cells: Sequence[Sequence[int]] = (),
+    chances: Sequence[float] | None = None,
 ) -> tuple[object, object]:
     """Build both figures for a computed core."""
     if deep_mode is not None and deep_mode != core.deep_mode:
@@ -155,7 +195,7 @@ def build_figures(
         build_matrix_figure(
             core, subplots_balance, deep, uirevision, selected_cells
         ),
-        build_chances_figure(core, win_track, other_win_tracks),
+        build_chances_figure(core, win_track, other_win_tracks, chances),
     )
 
 

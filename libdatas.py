@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import csv
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -94,6 +94,21 @@ def readFileContent(content: str, sorted: bool) -> tuple[np.ndarray, int, int]:
 # ── Track helpers ────────────────────────────────────────────────────────────
 
 WIN_TRACK_ICON = "🏆"
+
+CHANCE_METHOD_TEST = "test-marker"
+CHANCE_METHOD_HOMO = "homo"
+
+
+def chancesMethodsData(has_cells: bool) -> list[dict]:
+    """Options of the prognosis methods multiselect.
+
+    ``Homo's`` is built from the picked matrix cells, so it stays disabled
+    while the matrix has no marks.
+    """
+    return [
+        {"label": "Test-Marker", "value": CHANCE_METHOD_TEST},
+        {"label": "Homo's", "value": CHANCE_METHOD_HOMO, "disabled": not has_cells},
+    ]
 
 
 def setTrackList(
@@ -408,6 +423,35 @@ def matchPrognosis(
 
     mr_table = lc.make_markers_map_with_indices(mr_map, max_nums - 1)
     return PrognosisResult(chances=chances, mr_table=mr_table, occurrences=occurrences)
+
+
+def homoPrognosis(
+    sum_tracks: np.ndarray,
+    selected_cells: Sequence[Sequence[int]] = (),
+) -> list[float]:
+    """Chances built from the picked matrix cells.
+
+    A cell ``[x, deep]`` is passed by every track whose cumulative count at row
+    ``x`` equals ``deep``.  Each cell hands out equal shares to the tracks that
+    pass through it, so a track crossing several picked cells collects a share
+    from each of them.
+    """
+    rows, tracks = sum_tracks.shape
+    weights = np.zeros(tracks, dtype=float)
+    total = 0
+    for cell in selected_cells:
+        x, deep = int(cell[0]), int(cell[1])
+        if not (0 <= x < rows and deep >= 0):
+            continue
+        passing = sum_tracks[x] == deep
+        count = int(passing.sum())
+        if count == 0:
+            continue
+        weights += passing
+        total += count
+    if total == 0:
+        return [0.0] * tracks
+    return (weights / total).tolist()
 
 
 # ── Inverse matrix ───────────────────────────────────────────────────────────

@@ -256,7 +256,7 @@ def drawChancesBar(
         height=max_num * 18 + 30,
         margin=dict(t=40, l=10, r=10, b=10),
         xaxis=dict(
-            range=[0, 100],
+            autorange=True,
             showgrid=True,
             showspikes=True,
             spikemode="across",
