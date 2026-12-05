@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 WAVE_TRACE_COUNT = 4
 LEAP_MARKER_SIZE = 12
+LEAPS_XAXIS = "x3"
 
 
 def matrix_trace_index(calc_f: bool, name: str) -> int:
@@ -586,6 +587,14 @@ def createCombinedSubplot(
 
     for trace in matrix_fig.data:
         fig.add_trace(trace, row=2, col=1)
+
+    # The range slider redraws every trace of its x axis with pixel-sized
+    # markers; the leap outlines live on a hidden overlay axis that follows
+    # x2 so the slider keeps showing only the matrix and the track.
+    fig.update_traces(xaxis=LEAPS_XAXIS, selector=dict(uid="leaps"))
+    fig.update_layout(
+        {f"xaxis{LEAPS_XAXIS[1:]}": dict(matches="x2", overlaying="x2", visible=False)}
+    )
 
     shapes, annotations = combined_shapes_annotations(
         diff_waves,

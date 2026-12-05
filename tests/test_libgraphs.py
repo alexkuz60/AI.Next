@@ -163,6 +163,12 @@ def test_combined_subplot_uirevision_and_uids() -> None:
         "window-key",
     )
     assert fig.layout.uirevision == "window-key"
+    leaps = fig.data[lg.matrix_trace_index(False, "leaps")]
+    assert leaps.xaxis == lg.LEAPS_XAXIS and leaps.yaxis == "y2"
+    assert fig.data[lg.matrix_trace_index(False, "track")].xaxis == "x2"
+    overlay = fig.layout.xaxis3
+    assert overlay.matches == "x2" and overlay.overlaying == "x2"
+    assert overlay.visible is False
     assert [trace.uid for trace in fig.data] == [
         "waves-fft-pos",
         "waves-fft-neg",
