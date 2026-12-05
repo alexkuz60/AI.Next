@@ -178,3 +178,64 @@ def test_combined_subplot_uirevision_and_uids() -> None:
         "track",
         "leaps",
     ]
+
+
+def _combined_figure(**kwargs) -> object:
+    rows, deep = 6, 3
+    params = dict(
+        data_h=np.ones((deep, rows)),
+        calcF=False,
+        data_f=[],
+        track=np.array([[0, rows - 1], [0, 0]]),
+        track_num=0,
+        leaps=np.ones((deep, rows)),
+        levels_fft={i: {"fft_y": np.zeros((2, rows))} for i in range(deep)},
+        diff_waves=np.ones((rows, deep), dtype=int),
+        matrix_waves=np.ones((rows, deep), dtype=int),
+        track_zones=np.array([2]),
+        subplots_balance=[0.5, 0.5],
+        deep=1,
+        deep_mode=0,
+    )
+    params.update(kwargs)
+    return lg.createCombinedSubplot(**params)
+
+
+def test_combined_subplot_syncs_hover_across_rows() -> None:
+    fig = _combined_figure()
+    assert fig.layout.hovermode == "x unified"
+    assert fig.layout.hoversubplots == "axis"
+    assert fig.layout.spikedistance == -1
+
+
+def test_section_layout_three_rows() -> None:
+    sections = lg.DEFAULT_SECTIONS + (
+        lg.SectionSpec("extra", "Extra", xaxis="x4", yaxis="y4"),
+    )
+    domains = lg.section_layout(sections, [1, 1, 1])
+    assert domains["waves"][1] == 1.0
+    assert domains["extra"][0] == 0.0
+    assert domains["matrix"][0] > domains["extra"][1]
+
+
+def test_section_layout_collapsed_row_has_zero_height() -> None:
+    domains = lg.section_layout(
+        lg.DEFAULT_SECTIONS, [0.5, 0.5], collapsed=("waves",)
+    )
+    assert domains["waves"] == [0.0, 0.0]
+    assert domains["matrix"] == [0.0, 1.0]
+
+
+def test_combined_subplot_collapsed_section_hides_title() -> None:
+    fig = _combined_figure(collapsed=("waves",))
+    assert list(fig.layout.yaxis.domain) == [0.0, 0.0]
+    assert fig.layout.yaxis.visible is False
+    assert fig.layout.annotations[0].text == ""
+    assert fig.layout.annotations[1].text == "Tracks Matrix"
+
+
+def test_trace_index_map_matches_matrix_trace_index() -> None:
+    mapping = lg.trace_index_map(True)
+    assert mapping["waves-w1"] == 2
+    assert mapping["matrix-f"] == lg.matrix_trace_index(True, "matrix-f")
+    assert mapping["leaps"] == lg.matrix_trace_index(True, "leaps")

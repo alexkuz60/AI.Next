@@ -432,6 +432,7 @@ def build_layout(
             dcc.Store(id="id-calc-store", data=calc_store),
             dcc.Store(id="id-cell-store", data={}),
             dcc.Store(id="id-matrix-click-store"),
+            dcc.Store(id="id-viewport", data={"h": 900}),
             dmc.Grid(
                 [
                     dmc.GridCol(
@@ -561,7 +562,7 @@ def build_layout(
                                 value=0.5,
                                 max=1.0,
                                 vertical=True,
-                                verticalHeight=920,
+                                verticalHeight=900,
                                 updatemode="mouseup",
                                 persistence=True,
                             )
@@ -572,8 +573,14 @@ def build_layout(
                     dmc.GridCol(
                         [
                             dcc.Loading(
-                                dcc.Graph(figure=fig_matrix, id="id-matrix"),
+                                dcc.Graph(
+                                    figure=fig_matrix,
+                                    id="id-matrix",
+                                    style={"height": "calc(100vh - 140px)"},
+                                    config={"responsive": True},
+                                ),
                                 type="circle",
+                                delay_show=300,
                             )
                         ],
                         span=44,

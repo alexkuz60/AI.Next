@@ -18,3 +18,18 @@ html, body, #_dash-app-content {
 .mantine-active {
     background-color: #141517 !important;
 }
+
+.cursor-sync-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: rgba(255, 255, 255, 0.45);
+    pointer-events: none;
+    display: none;
+    z-index: 5;
+}
+
+.js-plotly-plot {
+    position: relative;
+}

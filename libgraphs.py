@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 
 import libcore as lc
 
@@ -17,6 +17,43 @@ if TYPE_CHECKING:
 WAVE_TRACE_COUNT = 4
 LEAP_MARKER_SIZE = 12
 LEAPS_XAXIS = "x3"
+WAVE_TRACE_UIDS = ("waves-fft-pos", "waves-fft-neg", "waves-w1", "waves-w2")
+
+
+@dataclass(frozen=True, slots=True)
+class SectionSpec:
+    """One row of the combined figure: title, weight and Plotly axis ids."""
+
+    key: str
+    title: str
+    weight: float = 1.0
+    xaxis: str = "x"
+    yaxis: str = "y"
+
+
+WAVES_SECTION = SectionSpec("waves", "Events Depth Levels", xaxis="x", yaxis="y")
+MATRIX_SECTION = SectionSpec("matrix", "Tracks Matrix", xaxis="x2", yaxis="y2")
+DEFAULT_SECTIONS = (WAVES_SECTION, MATRIX_SECTION)
+
+
+def axis_name(prefix: str, index: int) -> str:
+    """Plotly layout key of an axis: ``yaxis``, ``yaxis2``, ``yaxis3``..."""
+    return prefix if index == 0 else f"{prefix}{index + 1}"
+
+
+def matrix_trace_uids(calc_f: bool) -> list[str]:
+    """Trace uids of the matrix subplot in their fixed order."""
+    uids = ["matrix-h"]
+    if calc_f:
+        uids.append("matrix-f")
+    uids.extend(["track", "leaps"])
+    return uids
+
+
+def trace_index_map(calc_f: bool) -> dict[str, int]:
+    """Map every trace uid of the combined figure to its data index."""
+    uids = list(WAVE_TRACE_UIDS) + matrix_trace_uids(calc_f)
+    return {uid: index for index, uid in enumerate(uids)}
 
 
 def matrix_trace_index(calc_f: bool, name: str) -> int:
@@ -26,14 +63,44 @@ def matrix_trace_index(calc_f: bool, name: str) -> int:
     traces follow in a fixed order, with ``matrix-f`` present only when
     ``calc_f`` is enabled.
     """
-    order = ["matrix-h"]
-    if calc_f:
-        order.append("matrix-f")
-    order.extend(["track", "leaps"])
     try:
-        return WAVE_TRACE_COUNT + order.index(name)
+        return WAVE_TRACE_COUNT + matrix_trace_uids(calc_f).index(name)
     except ValueError as exc:
         raise KeyError(name) from exc
+
+
+def section_layout(
+    sections: Sequence[SectionSpec],
+    weights: Sequence[float] | None = None,
+    collapsed: Sequence[str] = (),
+    vertical_spacing: float = 0.05,
+) -> dict[str, list[float]]:
+    """Return the y-axis domain of every section, top to bottom.
+
+    Collapsed sections get a zero-height domain and take no vertical spacing.
+    """
+    hidden = set(collapsed)
+    active = [spec for spec in sections if spec.key not in hidden]
+    if not active:
+        raise ValueError("at least one section must stay expanded")
+    values = list(weights) if weights is not None else [spec.weight for spec in sections]
+    if len(values) != len(sections):
+        raise ValueError("weights must match the section count")
+    by_key = {
+        spec.key: float(value) for spec, value in zip(sections, values, strict=True)
+    }
+    total = sum(by_key[spec.key] for spec in active)
+    if total <= 0:
+        raise ValueError("subplot balance must be positive")
+    available = 1.0 - vertical_spacing * (len(active) - 1)
+    domains = {spec.key: [0.0, 0.0] for spec in sections}
+    top = 1.0
+    for spec in active:
+        height = available * by_key[spec.key] / total
+        bottom = top - height
+        domains[spec.key] = [round(bottom, 12), round(top, 12)]
+        top = bottom - vertical_spacing
+    return domains
 
 
 def subplot_domains(
@@ -41,12 +108,31 @@ def subplot_domains(
     vertical_spacing: float = 0.05,
 ) -> tuple[list[float], list[float]]:
     """Return the top and bottom y-axis domains of a two-row subplot."""
-    total = float(sum(balance))
-    if total <= 0:
-        raise ValueError("subplot balance must be positive")
-    available = 1.0 - vertical_spacing
-    heights = [available * float(part) / total for part in balance]
-    return [1.0 - heights[0], 1.0], [0.0, heights[1]]
+    domains = section_layout(
+        DEFAULT_SECTIONS, list(balance), vertical_spacing=vertical_spacing
+    )
+    return domains["waves"], domains["matrix"]
+
+
+def section_annotations(
+    sections: Sequence[SectionSpec],
+    domains: dict[str, list[float]],
+) -> list[dict]:
+    """Row titles placed above their domains; collapsed rows get no text."""
+    return [
+        dict(
+            text=spec.title if domains[spec.key][1] > domains[spec.key][0] else "",
+            x=0.5,
+            xanchor="center",
+            xref="paper",
+            y=domains[spec.key][1],
+            yanchor="bottom",
+            yref="paper",
+            showarrow=False,
+            font=dict(size=16),
+        )
+        for spec in sections
+    ]
 
 
 def cell_shapes(cells: Sequence[Sequence[int]]) -> list[dict]:
@@ -80,11 +166,13 @@ def combined_shapes_annotations(
     deep_mode: int,
     row2_top: float,
     selected_cells: Sequence[Sequence[int]] = (),
+    titles: Sequence[dict] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Build shapes and annotations for the combined waves/matrix figure.
 
     Used both by the full figure build and by partial ``Patch`` updates so the
-    two paths cannot drift apart.
+    two paths cannot drift apart.  ``titles`` overrides the default two row
+    titles when the figure is built from the section registry.
     """
     y_min, y_max = lc.calcWavesMinMax(diff_waves, matrix_levels, deep, deep_mode)
     shapes, annotations = lc.createShapesAndAnnotations(track_zones, y_min, y_max)
@@ -103,31 +191,78 @@ def combined_shapes_annotations(
         )
     )
     shapes.extend(cell_shapes(selected_cells))
-    titles = [
-        dict(
-            text="Events Depth Levels",
-            x=0.5,
-            xanchor="center",
-            xref="paper",
-            y=1.0,
-            yanchor="bottom",
-            yref="paper",
-            showarrow=False,
-            font=dict(size=16),
+    if titles is None:
+        titles = [
+            dict(
+                text="Events Depth Levels",
+                x=0.5,
+                xanchor="center",
+                xref="paper",
+                y=1.0,
+                yanchor="bottom",
+                yref="paper",
+                showarrow=False,
+                font=dict(size=16),
+            ),
+            dict(
+                text="Tracks Matrix",
+                x=0.5,
+                xanchor="center",
+                xref="paper",
+                y=row2_top,
+                yanchor="bottom",
+                yref="paper",
+                showarrow=False,
+                font=dict(size=16),
+            ),
+        ]
+    return shapes, list(titles) + list(annotations)
+
+
+def wave_traces(
+    w1: NDArray[np.int_],
+    w2: NDArray[np.int_],
+    fft_y: NDArray[np.floating],
+    deep: int,
+    deep_mode: int,
+) -> list:
+    """Traces of the waves/FFT row, without any layout."""
+    diff_deep = lc.matchDiffDeep(deep, deep_mode)
+    x_vals = np.arange(len(w1))
+    return [
+        go.Bar(
+            y=fft_y[0],
+            marker_color="rgba(0,128,255,0.5)",
+            name="FFT > 0",
+            uid="waves-fft-pos",
         ),
-        dict(
-            text="Tracks Matrix",
-            x=0.5,
-            xanchor="center",
-            xref="paper",
-            y=row2_top,
-            yanchor="bottom",
-            yref="paper",
-            showarrow=False,
-            font=dict(size=16),
+        go.Bar(
+            y=fft_y[1],
+            marker_color="rgba(255,0,0,0.5)",
+            name="FFT < 0",
+            uid="waves-fft-neg",
+        ),
+        go.Scatter(
+            x=x_vals,
+            y=w1[:, diff_deep],
+            mode="lines+markers",
+            name="w1",
+            uid="waves-w1",
+            fill="tozeroy",
+            fillcolor="rgba(255,0,127,0.15)",
+            line=dict(color="red", shape="spline"),
+        ),
+        go.Scatter(
+            x=x_vals,
+            y=w2[:, deep],
+            mode="lines+markers",
+            name="w2",
+            uid="waves-w2",
+            fill="tozeroy",
+            fillcolor="rgba(127,0,255,0.15)",
+            line=dict(color="cyan", shape="spline"),
         ),
     ]
-    return shapes, titles + list(annotations)
 
 
 def drawDeepLevelWaves(
@@ -140,45 +275,9 @@ def drawDeepLevelWaves(
 ) -> go.Figure:
     """График волн и FFT для выбранной глубины матрицы."""
     x_max = len(w1)
-    diff_deep = lc.matchDiffDeep(deep, deep_mode)
-
-    x_vals = np.arange(x_max)
 
     fig = go.Figure(
-        data=[
-            go.Bar(
-                y=fft_y[0],
-                marker_color="rgba(0,128,255,0.5)",
-                name="FFT > 0",
-                uid="waves-fft-pos",
-            ),
-            go.Bar(
-                y=fft_y[1],
-                marker_color="rgba(255,0,0,0.5)",
-                name="FFT < 0",
-                uid="waves-fft-neg",
-            ),
-            go.Scatter(
-                x=x_vals,
-                y=w1[:, diff_deep],
-                mode="lines+markers",
-                name="w1",
-                uid="waves-w1",
-                fill="tozeroy",
-                fillcolor="rgba(255,0,127,0.15)",
-                line=dict(color="red", shape="spline"),
-            ),
-            go.Scatter(
-                x=x_vals,
-                y=w2[:, deep],
-                mode="lines+markers",
-                name="w2",
-                uid="waves-w2",
-                fill="tozeroy",
-                fillcolor="rgba(127,0,255,0.15)",
-                line=dict(color="cyan", shape="spline"),
-            ),
-        ],
+        data=wave_traces(w1, w2, fft_y, deep, deep_mode),
         layout=go.Layout(
             template="plotly_dark",
             title=f"Depth: {deep}",
@@ -408,18 +507,41 @@ def draw3D(data: NDArray[np.floating]) -> go.Figure:
     return fig
 
 
-def drawMatrix(
+def matrix_axis_config() -> dict:
+    """Axis styling shared by the standalone matrix and the combined figure."""
+    return dict(
+        showspikes=True,
+        spikemode="across",
+        showgrid=True,
+        tick0=1,
+        gridwidth=1,
+        gridcolor="LightGrey",
+        minor_dtick=0.2,
+        minor_gridwidth=0.5,
+        minor_gridcolor="rgba(0,0,0,0.1)",
+        tickfont=dict(size=14),
+    )
+
+
+def wave_axis_config() -> dict:
+    """Axis styling of the waves/FFT row."""
+    return dict(
+        showspikes=True,
+        spikemode="across",
+        showgrid=True,
+        tickfont=dict(size=14),
+    )
+
+
+def matrix_traces(
     data_h: NDArray[np.floating],
     calcF: bool,
     data_f: NDArray[np.floating] | list,
     track: NDArray[np.int_],
     leaps: NDArray[np.floating],
-) -> go.Figure:
-    """Комбинированная матрица: heatmap + треки + контуры точек переходов."""
-    x_max = data_h.shape[1]
-    fig = go.Figure()
-
-    fig.add_trace(
+) -> list:
+    """Traces of the matrix row: heatmaps, track and leap outlines."""
+    traces = [
         go.Heatmap(
             z=data_h,
             xgap=1,
@@ -431,10 +553,10 @@ def drawMatrix(
             name="Matrix-H",
             uid="matrix-h",
         )
-    )
+    ]
 
     if calcF and data_f is not None and len(data_f):
-        fig.add_trace(
+        traces.append(
             go.Heatmap(
                 z=data_f,
                 xgap=1,
@@ -448,7 +570,7 @@ def drawMatrix(
             )
         )
 
-    fig.add_trace(
+    traces.append(
         go.Scatter(
             x=track[0],
             y=track[1],
@@ -463,7 +585,7 @@ def drawMatrix(
     leap_rows, leap_cols = np.nonzero(~np.isnan(leaps))
     leap_values = leaps[leap_rows, leap_cols]
     leap_cmax = max(1.0, float(np.nanmax(leaps))) if leap_values.size else 1.0
-    fig.add_trace(
+    traces.append(
         go.Scatter(
             x=leap_cols,
             y=leap_rows,
@@ -484,6 +606,19 @@ def drawMatrix(
             uid="leaps",
         )
     )
+    return traces
+
+
+def drawMatrix(
+    data_h: NDArray[np.floating],
+    calcF: bool,
+    data_f: NDArray[np.floating] | list,
+    track: NDArray[np.int_],
+    leaps: NDArray[np.floating],
+) -> go.Figure:
+    """Комбинированная матрица: heatmap + треки + контуры точек переходов."""
+    x_max = data_h.shape[1]
+    fig = go.Figure(data=matrix_traces(data_h, calcF, data_f, track, leaps))
 
     fig.update_layout(
         template="plotly_dark",
@@ -500,18 +635,7 @@ def drawMatrix(
         coloraxis_showscale=False,
     )
 
-    axis_cfg = dict(
-        showspikes=True,
-        spikemode="across",
-        showgrid=True,
-        tick0=1,
-        gridwidth=1,
-        gridcolor="LightGrey",
-        minor_dtick=0.2,
-        minor_gridwidth=0.5,
-        minor_gridcolor="rgba(0,0,0,0.1)",
-        tickfont=dict(size=14),
-    )
+    axis_cfg = matrix_axis_config()
 
     fig.update_xaxes(range=[-1, x_max + 1], **axis_cfg)
     fig.update_yaxes(
@@ -540,76 +664,29 @@ def createCombinedSubplot(
     deep_mode: int,
     uirevision: str | None = None,
     selected_cells: Sequence[Sequence[int]] = (),
+    collapsed: Sequence[str] = (),
 ) -> go.Figure:
     """Объединённый subplot: волны/FFT сверху, матрица снизу."""
     x_max = len(diff_waves)
-    d = levels_fft[deep]
-    fft_y = d["fft_y"]
-    _, bottom_domain = subplot_domains(subplots_balance)
+    fft_y = levels_fft[deep]["fft_y"]
+    domains = section_layout(DEFAULT_SECTIONS, subplots_balance, collapsed)
+    matrix_visible = MATRIX_SECTION.key not in collapsed
 
-    fig = make_subplots(
-        rows=2,
-        cols=1,
-        row_heights=subplots_balance,
-        shared_xaxes=True,
-        vertical_spacing=0.05,
-        subplot_titles=["Events Depth Levels", "Tracks Matrix"],
-    )
-
-    # --- 1-я фигура: волны и FFT ---
-    deep_fig = drawDeepLevelWaves(
-        diff_waves, matrix_waves, fft_y, track_zones, deep, deep_mode
-    )
-    for trace in deep_fig.data:
-        fig.add_trace(trace, row=1, col=1)
-
-    fig.update_xaxes(
-        title_text="x",
-        range=[-1, x_max + 1],
-        showgrid=True,
-        showspikes=True,
-        spikemode="across",
-        autorange=False,
-        row=1,
-        col=1,
-    )
-    fig.update_yaxes(
-        title_text="Wave value",
-        showgrid=True,
-        showspikes=True,
-        spikemode="across",
-        row=1,
-        col=1,
-    )
-
-    # --- 2-я фигура: матрица ---
-    matrix_fig = drawMatrix(data_h, calcF, data_f, track, leaps)
-
-    for trace in matrix_fig.data:
-        fig.add_trace(trace, row=2, col=1)
+    fig = go.Figure()
+    for trace in wave_traces(diff_waves, matrix_waves, fft_y, deep, deep_mode):
+        fig.add_trace(trace)
+    for trace in matrix_traces(data_h, calcF, data_f, track, leaps):
+        trace.xaxis = MATRIX_SECTION.xaxis
+        trace.yaxis = MATRIX_SECTION.yaxis
+        fig.add_trace(trace)
 
     # The range slider redraws every trace of its x axis with pixel-sized
     # markers; the leap outlines live on a hidden overlay axis that follows
     # x2 so the slider keeps showing only the matrix and the track.
     fig.update_traces(xaxis=LEAPS_XAXIS, selector=dict(uid="leaps"))
-    fig.update_layout(
-        {f"xaxis{LEAPS_XAXIS[1:]}": dict(matches="x2", overlaying="x2", visible=False)}
-    )
-
-    shapes, annotations = combined_shapes_annotations(
-        diff_waves,
-        matrix_waves,
-        track_zones,
-        deep,
-        deep_mode,
-        bottom_domain[1],
-        selected_cells,
-    )
-    fig.update_layout(shapes=shapes, annotations=annotations)
 
     fig.update_layout(
         template="plotly_dark",
-        height=900,
         margin=dict(t=40, l=20, r=20, b=40),
         legend=dict(
             yanchor="bottom",
@@ -620,31 +697,47 @@ def createCombinedSubplot(
         ),
         coloraxis_showscale=False,
         uirevision=uirevision,
+        hovermode="x unified",
+        hoversubplots="axis",
+        spikedistance=-1,
+        xaxis=dict(domain=[0, 1], anchor="y", matches="x2", **wave_axis_config()),
+        yaxis=dict(
+            domain=domains[WAVES_SECTION.key],
+            anchor="x",
+            visible=WAVES_SECTION.key not in collapsed,
+            title_text="Wave value",
+            **wave_axis_config(),
+        ),
+        xaxis2=dict(
+            domain=[0, 1],
+            anchor="y2",
+            range=[-1, x_max + 1],
+            autorange=False,
+            rangeslider=dict(visible=matrix_visible, thickness=0.05),
+            **matrix_axis_config(),
+        ),
+        yaxis2=dict(
+            domain=domains[MATRIX_SECTION.key],
+            anchor="x2",
+            autorange="reversed",
+            visible=matrix_visible,
+            title_text="Events deep",
+            title_font=dict(size=16),
+            **matrix_axis_config(),
+        ),
+        xaxis3=dict(anchor="y2", matches="x2", overlaying="x2", visible=False),
     )
 
-    axis_cfg = dict(
-        showspikes=True,
-        spikemode="across",
-        showgrid=True,
-        tickfont=dict(size=14),
+    shapes, annotations = combined_shapes_annotations(
+        diff_waves,
+        matrix_waves,
+        track_zones,
+        deep,
+        deep_mode,
+        domains[MATRIX_SECTION.key][1],
+        selected_cells,
+        titles=section_annotations(DEFAULT_SECTIONS, domains),
     )
-
-    fig.update_xaxes(
-        range=[-1, x_max + 1],
-        row=2,
-        col=1,
-        rangeslider=dict(visible=True, thickness=0.05),
-        **axis_cfg,
-    )
-    fig.update_yaxes(
-        autorange="reversed",
-        title_text="Events deep",
-        title_font=dict(size=16),
-        row=2,
-        col=1,
-        **axis_cfg,
-    )
-    fig.update_yaxes(row=1, col=1, **axis_cfg)
-    fig.update_xaxes(row=1, col=1, **axis_cfg)
+    fig.update_layout(shapes=shapes, annotations=annotations)
 
     return fig

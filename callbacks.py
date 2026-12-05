@@ -44,13 +44,18 @@ def _view_revision(
     )
 
 
-def _balance_patch(balance: float) -> Patch:
-    """Patch only the subplot row heights for a new balance value."""
-    top, bottom = lg.subplot_domains([1.0 - balance, balance])
+def _layout_patch(balance: float, collapsed: Sequence[str] = ()) -> Patch:
+    """Patch the row domains and titles for a new balance value."""
+    domains = lg.section_layout(
+        lg.DEFAULT_SECTIONS, [1.0 - balance, balance], collapsed
+    )
     patch = Patch()
-    patch["layout"]["yaxis"]["domain"] = top
-    patch["layout"]["yaxis2"]["domain"] = bottom
-    patch["layout"]["annotations"][1]["y"] = bottom[1]
+    for index, spec in enumerate(lg.DEFAULT_SECTIONS):
+        patch["layout"][lg.axis_name("yaxis", index)]["domain"] = domains[spec.key]
+        patch["layout"]["annotations"][index]["y"] = domains[spec.key][1]
+        patch["layout"]["annotations"][index]["text"] = (
+            "" if spec.key in collapsed else spec.title
+        )
     return patch
 
 
@@ -63,7 +68,7 @@ def _track_patch(
 ) -> Patch:
     """Patch only the track trace and its transition-zone decorations."""
     patch = Patch()
-    index = lg.matrix_trace_index(core.calc_f, "track")
+    index = lg.trace_index_map(core.calc_f)["track"]
     track = core.tracks_points[track_num]
     patch["data"][index]["x"] = track[0].tolist()
     patch["data"][index]["y"] = track[1].tolist()
@@ -91,12 +96,13 @@ def _deep_patch(
 ) -> Patch:
     """Patch only the wave traces and depth-dependent decorations."""
     patch = Patch()
+    index = lg.trace_index_map(core.calc_f)
     diff_deep = lc.matchDiffDeep(deep, core.deep_mode)
     fft_y = core.levels_fft[deep]["fft_y"]
-    patch["data"][0]["y"] = fft_y[0].tolist()
-    patch["data"][1]["y"] = fft_y[1].tolist()
-    patch["data"][2]["y"] = core.diff_waves[:, diff_deep].tolist()
-    patch["data"][3]["y"] = core.matrix_levels[:, deep].tolist()
+    patch["data"][index["waves-fft-pos"]]["y"] = fft_y[0].tolist()
+    patch["data"][index["waves-fft-neg"]]["y"] = fft_y[1].tolist()
+    patch["data"][index["waves-w1"]]["y"] = core.diff_waves[:, diff_deep].tolist()
+    patch["data"][index["waves-w2"]]["y"] = core.matrix_levels[:, deep].tolist()
     _, bottom = lg.subplot_domains([1.0 - balance, balance])
     shapes, annotations = lg.combined_shapes_annotations(
         core.diff_waves,
@@ -580,7 +586,7 @@ def handle_recalc(
                     cells_store,
                 )
             if triggered_id == "id-slider-balance":
-                return (_balance_patch(balance),) + (no_update,) * 8 + (cells_store,)
+                return (_layout_patch(balance),) + (no_update,) * 8 + (cells_store,)
             if deep == int(file_props.get("deep", 0)):
                 return NO_UPDATE_10
             return (
@@ -957,6 +963,12 @@ def register_callbacks(
     chances_cache: ChancesCache | None = None,
 ) -> None:
     """Register all Dash callbacks on the application instance."""
+
+    app.clientside_callback(
+        "function(v){ return Math.max(240, (v && v.h ? v.h : 900) - 160); }",
+        Output("id-slider-balance", "verticalHeight"),
+        Input("id-viewport", "data"),
+    )
 
     @app.callback(
         Output("id-matrix", "figure", allow_duplicate=True),

@@ -202,6 +202,19 @@ def test_balance_change_patches_domains() -> None:
     assert ["layout", "yaxis2", "domain"] in locations
 
 
+def test_balance_patch_keeps_section_titles() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[3]
+    _full_recalc(store, cache, props)
+    result = _full_recalc(
+        store, cache, props, triggered_id="id-slider-balance", slider_val=0.8
+    )
+    locations = [op["location"] for op in result[0].to_plotly_json()["operations"]]
+    assert ["layout", "annotations", 0, "y"] in locations
+    assert ["layout", "annotations", 1, "y"] in locations
+    assert ["layout", "annotations", 1, "text"] in locations
+
+
 def test_deep_change_patches_waves_and_props() -> None:
     store, cache = FileStore(), CalcCache()
     props = _upload(store, cache)[3]
