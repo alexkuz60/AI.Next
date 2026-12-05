@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 
 WAVE_TRACE_COUNT = 4
+LEAP_MARKER_SIZE = 12
 
 
 def matrix_trace_index(calc_f: bool, name: str) -> int:
@@ -413,7 +414,7 @@ def drawMatrix(
     track: NDArray[np.int_],
     leaps: NDArray[np.floating],
 ) -> go.Figure:
-    """Комбинированная матрица: heatmap + треки + точки переходов."""
+    """Комбинированная матрица: heatmap + треки + контуры точек переходов."""
     x_max = data_h.shape[1]
     fig = go.Figure()
 
@@ -458,15 +459,25 @@ def drawMatrix(
         )
     )
 
+    leap_rows, leap_cols = np.nonzero(~np.isnan(leaps))
+    leap_values = leaps[leap_rows, leap_cols]
+    leap_cmax = max(1.0, float(np.nanmax(leaps))) if leap_values.size else 1.0
     fig.add_trace(
-        go.Heatmap(
-            z=leaps,
-            xgap=1,
-            ygap=1,
-            hoverongaps=False,
-            opacity=0.85,
-            colorscale="rainbow",
-            showscale=False,
+        go.Scatter(
+            x=leap_cols,
+            y=leap_rows,
+            mode="markers",
+            marker=dict(
+                symbol="square-open",
+                size=LEAP_MARKER_SIZE,
+                line=dict(width=2),
+                color=leap_values,
+                colorscale="rainbow",
+                cmin=1,
+                cmax=leap_cmax,
+                showscale=False,
+            ),
+            hovertemplate="Track %{marker.color}<br>x=%{x}, deep=%{y}<extra></extra>",
             showlegend=True,
             name="Leaps map",
             uid="leaps",

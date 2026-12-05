@@ -23,6 +23,29 @@ def test_draw_matrix_without_calc_f() -> None:
     assert len(fig.data) == 3
 
 
+def test_draw_matrix_leaps_are_outlined_markers() -> None:
+    data_h = np.ones((3, 4))
+    track = np.array([[0, 1, 2, 3], [0, 1, 2, 3]])
+    leaps = np.array(
+        [
+            [np.nan, 2.0, np.nan, np.nan],
+            [1.0, np.nan, np.nan, 2.0],
+            [np.nan, np.nan, 1.0, np.nan],
+        ]
+    )
+    fig = lg.drawMatrix(data_h, False, [], track, leaps)
+    trace = fig.data[lg.matrix_trace_index(False, "leaps") - lg.WAVE_TRACE_COUNT]
+    assert trace.type == "scatter"
+    assert trace.uid == "leaps"
+    assert trace.name == "Leaps map"
+    assert trace.marker.symbol == "square-open"
+    assert list(trace.x) == [1, 0, 3, 2]
+    assert list(trace.y) == [0, 1, 1, 2]
+    assert list(trace.marker.color) == [2.0, 1.0, 2.0, 1.0]
+    assert trace.marker.cmin == 1
+    assert trace.marker.cmax == 2
+
+
 def test_create_combined_subplot_keeps_titles() -> None:
     rows, deep = 6, 3
     data_h = np.ones((deep, rows))
