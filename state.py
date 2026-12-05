@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import numpy as np
+import pandas as pd
 
 if TYPE_CHECKING:
     from pipeline import CoreResult
@@ -95,6 +96,34 @@ class ChancesCache:
     def put(
         self, key: tuple, value: tuple[list[float], np.ndarray]
     ) -> tuple[list[float], np.ndarray]:
+        self._items[key] = value
+        self._items.move_to_end(key)
+        while len(self._items) > self._max_items:
+            self._items.popitem(last=False)
+        return value
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+
+class PrognosisCache:
+    """LRU cache of winner-gap series per archive window.
+
+    The series depends only on the archive, matrix size and sorted flag, so it
+    survives order, depth, track and balance changes.
+    """
+
+    def __init__(self, max_items: int = 8) -> None:
+        self._items: OrderedDict[tuple, pd.DataFrame] = OrderedDict()
+        self._max_items = max_items
+
+    def get(self, key: tuple) -> pd.DataFrame | None:
+        value = self._items.get(key)
+        if value is not None:
+            self._items.move_to_end(key)
+        return value
+
+    def put(self, key: tuple, value: pd.DataFrame) -> pd.DataFrame:
         self._items[key] = value
         self._items.move_to_end(key)
         while len(self._items) > self._max_items:

@@ -115,6 +115,96 @@ def compute_chances(
     return prognosis.chances, sum_tracks
 
 
+PROGNOSIS_COLUMNS = (
+    "hist_back",
+    "order",
+    "track",
+    "gap",
+    "track_len",
+    "freq_class",
+    "repeated",
+    "display_class",
+)
+
+
+def compute_prognosis_series(
+    data: np.ndarray,
+    matrix_size: int,
+    *,
+    sorted_flag: bool = False,
+    orders: int | None = None,
+) -> pd.DataFrame:
+    """Winner-track gap and frequency class for every matrix of the package.
+
+    One row per ``hist_back`` and order.  ``gap`` is the number of draws in the
+    matrix window (``deep=0``) before the most recent appearance of the winner
+    track, i.e. how long the number had not dropped; ``0`` is a repeat of the
+    previous draw and ``matrix_size`` means it is absent from the window.
+    ``freq_class``/``display_class`` classify ``gap`` with
+    ``libcore.gap_freq_class`` so the class always agrees with the value.
+    ``track_len`` is the number of appearances in the window.
+    """
+    data = np.asarray(data)
+    if data.ndim != 2 or data.size == 0:
+        return pd.DataFrame(columns=PROGNOSIS_COLUMNS)
+    if sorted_flag:
+        data = np.sort(data, axis=1)
+
+    rows, columns = data.shape
+    m_size = max(2, min(int(matrix_size), rows - 1))
+    if rows < 2 or m_size < 2:
+        return pd.DataFrame(columns=PROGNOSIS_COLUMNS)
+
+    max_nums = int(data.max())
+    if max_nums < 1:
+        return pd.DataFrame(columns=PROGNOSIS_COLUMNS)
+
+    order_count = min(int(orders or columns), columns)
+    hist_back = np.arange(1, rows - m_size + 1)
+    end = hist_back + m_size - 1
+    track_ids = np.arange(1, max_nums + 1)
+    row_ids = np.arange(rows)
+
+    frames = []
+    for order in range(order_count):
+        values = data[:, order]
+        marks = values[:, None] == track_ids[None, :]
+        cumulative = np.cumsum(marks, axis=0)
+        # Row 0 is the newest draw, so the most recent appearance inside the
+        # window is the smallest row index >= hist_back: accumulate the
+        # minimum from the bottom up.
+        next_seen = np.minimum.accumulate(
+            np.where(marks, row_ids[:, None], rows)[::-1], axis=0
+        )[::-1]
+
+        winner = data[hist_back - 1, order]
+        track_index = winner - 1
+        track_len = cumulative[end, track_index] - cumulative[hist_back - 1, track_index]
+        first_index = next_seen[hist_back, track_index]
+        gap = np.where(first_index <= end, first_index - hist_back, m_size)
+        repeated = gap == 0
+        freq_class = [lc.gap_freq_class(int(value)) for value in gap]
+
+        frames.append(
+            pd.DataFrame(
+                {
+                    "hist_back": hist_back,
+                    "order": order + 1,
+                    "track": winner,
+                    "gap": gap,
+                    "track_len": track_len,
+                    "freq_class": freq_class,
+                    "repeated": repeated,
+                    "display_class": freq_class,
+                }
+            )
+        )
+
+    if not frames:
+        return pd.DataFrame(columns=PROGNOSIS_COLUMNS)
+    return pd.concat(frames, ignore_index=True)[list(PROGNOSIS_COLUMNS)]
+
+
 def chances_for_methods(
     chances: Sequence[float],
     sum_tracks: np.ndarray,

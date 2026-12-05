@@ -6,11 +6,19 @@ from dash_mantine_components import pre_render_color_scheme
 
 import config
 import libdatas as ld
+import libgraphs as lg
 import pipeline
 from callbacks import _view_revision, register_callbacks
 from layout import build_layout
 from markers_store import MarkerStore, archive_digest
-from state import CalcCache, ChancesCache, FileEntry, FileStore, HistoryCache
+from state import (
+    CalcCache,
+    ChancesCache,
+    FileEntry,
+    FileStore,
+    HistoryCache,
+    PrognosisCache,
+)
 
 
 def create_app() -> Dash:
@@ -105,6 +113,38 @@ def create_app() -> Dash:
             config.STARTUP_SORTED,
         ),
     )
+    archive_name = str(config.DEFAULT_CSV.relative_to(config.BASE_DIR))
+    prognosis_hist_to = config.STARTUP_HIST_BACK + config.STARTUP_MATRIX_HIST - 1
+    prognosis_series = marker_store.load_prognosis(
+        archive=archive_name,
+        archive_hash=archive_digest(file_data),
+        matrix_size=matrix_size,
+        sorted_flag=config.STARTUP_SORTED,
+        hist_from=config.STARTUP_HIST_BACK,
+        hist_to=prognosis_hist_to,
+    )
+    if len(prognosis_series) < config.STARTUP_MATRIX_HIST * max_order:
+        prognosis_series = pipeline.compute_prognosis_series(
+            file_data, matrix_size, sorted_flag=config.STARTUP_SORTED
+        )
+        marker_store.save_prognosis(
+            archive=archive_name,
+            archive_hash=archive_digest(file_data),
+            matrix_size=matrix_size,
+            sorted_flag=config.STARTUP_SORTED,
+            series=prognosis_series,
+        )
+        prognosis_series = prognosis_series[
+            (prognosis_series["hist_back"] >= config.STARTUP_HIST_BACK)
+            & (prognosis_series["hist_back"] <= prognosis_hist_to)
+        ].reset_index(drop=True)
+    fig_prognosis = lg.drawPrognosisChart(
+        prognosis_series,
+        config.STARTUP_HIST_BACK,
+        max_order,
+        config.STARTUP_HIST_BACK,
+        prognosis_hist_to,
+    )
 
     file_props = {
         "upload_id": upload_id,
@@ -118,6 +158,7 @@ def create_app() -> Dash:
     calc_store = {"calc_id": calc_id, "track_num": track_num}
     history_cache = HistoryCache()
     chances_cache = ChancesCache()
+    prognosis_cache = PrognosisCache()
 
     app = Dash(
         __name__,
@@ -134,6 +175,7 @@ def create_app() -> Dash:
                 calc_store=calc_store,
                 fig_matrix=fig_matrix,
                 fig_chances=fig_chances,
+                fig_prognosis=fig_prognosis,
                 mr_table=core.mr_table,
                 filename=file_props["filename"],
                 max_size=max_size,
@@ -157,5 +199,13 @@ def create_app() -> Dash:
         forceColorScheme="dark",
     )
 
-    register_callbacks(app, store, calc_cache, marker_store, history_cache, chances_cache)
+    register_callbacks(
+        app,
+        store,
+        calc_cache,
+        marker_store,
+        history_cache,
+        chances_cache,
+        prognosis_cache,
+    )
     return app

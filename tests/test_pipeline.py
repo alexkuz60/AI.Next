@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+import libcore as lc
 import pipeline
 
 
@@ -107,3 +108,67 @@ def test_chances_lines_match_archive_top_row(csv_4x20: np.ndarray) -> None:
         assert shapes[-1].y0 == top_row[order]
         others = [top_row[o] for o in range(4) if o != order]
         assert [shape.y0 for shape in shapes[:-1]] == others
+
+
+def test_compute_prognosis_series_gap_and_class() -> None:
+    data = np.array(
+        [
+            [1, 2],
+            [1, 2],
+            [3, 4],
+            [1, 2],
+            [5, 6],
+            [7, 8],
+        ],
+        dtype=int,
+    )
+    series = pipeline.compute_prognosis_series(data, 3)
+    assert len(series) == 6
+    assert list(series.columns) == list(pipeline.PROGNOSIS_COLUMNS)
+
+    first = series.iloc[0]
+    assert (first["hist_back"], first["order"], first["track"]) == (1, 1, 1)
+    assert first["gap"] == 0
+    assert first["track_len"] == 2
+    assert first["freq_class"] == "repeated"
+    assert bool(first["repeated"]) is True
+    assert first["display_class"] == "repeated"
+
+    second = series.iloc[1]
+    assert (second["hist_back"], second["order"], second["track"]) == (2, 1, 1)
+    assert second["gap"] == 1
+    assert second["track_len"] == 1
+    assert second["freq_class"] == "very_frequent"
+    assert bool(second["repeated"]) is False
+
+    third = series.iloc[2]
+    assert (third["hist_back"], third["order"], third["track"]) == (3, 1, 3)
+    assert third["gap"] == 3
+    assert third["track_len"] == 0
+    assert third["freq_class"] == "very_frequent"
+    assert third["display_class"] == "very_frequent"
+
+
+def test_prognosis_gap_uses_most_recent_appearance() -> None:
+    # Winner 1 (row 0) appears in the window at rows 2 and 4: the gap is the
+    # distance to the most recent one (row 2), not to the oldest (row 4).
+    data = np.array([[1], [9], [1], [9], [1], [9], [9]], dtype=int)
+    series = pipeline.compute_prognosis_series(data, 4)
+    first = series.iloc[0]
+    assert first["gap"] == 1
+    assert first["track_len"] == 2
+    assert first["display_class"] == "very_frequent"
+
+
+def test_prognosis_class_matches_gap_on_archive(csv_4x20: np.ndarray) -> None:
+    series = pipeline.compute_prognosis_series(csv_4x20, 5)
+    for gap, name in zip(series["gap"], series["display_class"], strict=True):
+        assert name == lc.gap_freq_class(int(gap))
+
+
+def test_compute_prognosis_series_sorted_flag() -> None:
+    data = np.array([[3, 1], [2, 4], [5, 6], [7, 8]], dtype=int)
+    plain = pipeline.compute_prognosis_series(data, 2, sorted_flag=False)
+    ordered = pipeline.compute_prognosis_series(data, 2, sorted_flag=True)
+    assert list(plain["track"]) != list(ordered["track"])
+    assert list(ordered["track"]) == [1, 2, 3, 4]

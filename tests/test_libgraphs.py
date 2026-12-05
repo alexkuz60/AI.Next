@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
+import pytest
 
 import libgraphs as lg
 
@@ -239,3 +241,39 @@ def test_trace_index_map_matches_matrix_trace_index() -> None:
     assert mapping["waves-w1"] == 2
     assert mapping["matrix-f"] == lg.matrix_trace_index(True, "matrix-f")
     assert mapping["leaps"] == lg.matrix_trace_index(True, "leaps")
+
+
+def test_draw_prognosis_chart_lines_and_zones() -> None:
+    series = pd.DataFrame(
+        {
+            "hist_back": [1, 2, 3, 1, 2, 3],
+            "order": [1, 1, 1, 2, 2, 2],
+            "track": [1, 1, 1, 2, 2, 2],
+            "gap": [0, 1, 3, 0, 1, 3],
+            "track_len": [2, 1, 0, 2, 1, 0],
+            "freq_class": ["repeated", "very_frequent", "very_rare"] * 2,
+            "repeated": [True, False, False] * 2,
+            "display_class": ["repeated", "very_frequent", "very_rare"] * 2,
+        }
+    )
+    fig = lg.drawPrognosisChart(series, 2, 2)
+    assert len(fig.data) == 2
+    assert fig.data[0].name == "ord: 1"
+    assert list(fig.data[0].y) == [0.0, 1.0, 2.0]
+    assert fig.layout.hovermode == "x unified"
+    assert fig.data[0].customdata[0][0] == "повтор"
+    assert fig.data[0].customdata[0][1] == 0
+    shapes = fig.layout.shapes
+    assert len(shapes) == 2
+    # Only the repeat/very-frequent boundary (between gap 0 and 1) is below
+    # max_gap = 3.
+    assert shapes[0].y0 == pytest.approx(np.log2(1.5))
+    assert fig.layout.annotations[0].text == "повтор (0)"
+    assert shapes[1].x0 == 2
+    assert list(fig.layout.yaxis.ticktext) == ["0", "1", "2", "3"]
+
+
+def test_draw_prognosis_chart_empty() -> None:
+    fig = lg.drawPrognosisChart(pd.DataFrame(), 1, 4)
+    assert len(fig.data) == 0
+    assert "Нет данных для графика" in fig.layout.title.text

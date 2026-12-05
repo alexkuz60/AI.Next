@@ -19,6 +19,22 @@ LEAP_MARKER_SIZE = 12
 LEAPS_XAXIS = "x3"
 WAVE_TRACE_UIDS = ("waves-fft-pos", "waves-fft-neg", "waves-w1", "waves-w2")
 
+PROGNOSIS_CLASS_LABELS = {
+    "repeated": "повтор",
+    "very_frequent": "очень часто",
+    "normal": "норм",
+    "rare": "редко",
+    "very_rare": "очень редко",
+    "unknown": "?",
+}
+
+PROGNOSIS_ORDER_COLORS = (
+    "#636EFA", "#EF553B", "#00CC96", "#AB63FA", "#FFA15A",
+    "#19D3F3", "#FF6692", "#B6E880", "#FF97FF", "#FECB52",
+    "#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
+    "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class SectionSpec:
@@ -461,6 +477,130 @@ def drawDepthChart(df: pd.DataFrame, marker: str = "") -> go.Figure:
         xaxis=dict(title="hist_back", showgrid=True),
         yaxis=dict(title="%", showgrid=True),
         legend=dict(orientation="h", yanchor="top", y=-0.2, x=0),
+        modebar=dict(
+            remove=[
+                "toimage", "pan", "select", "lasso",
+                "zoom", "zoomin", "zoomout", "logomark",
+            ]
+        ),
+    )
+    return fig
+
+
+def drawPrognosisChart(
+    series: pd.DataFrame,
+    current_hist_back: int = 0,
+    orders: int = 0,
+    hist_from: int | None = None,
+    hist_to: int | None = None,
+) -> go.Figure:
+    """Gap of the winner track by ``hist_back``, one line per archive order.
+
+    ``gap`` is the number of draws since the winner track last appeared in the
+    matrix window.  The y axis is ``log2(gap + 1)`` so the long tail does not
+    flatten the low values; tick labels still show the raw gap.  Horizontal
+    dotted lines mark the frequency-class zones, and the current window is a
+    yellow vertical line.  ``hist_from``/``hist_to`` pin the visible window so
+    the chart shows only the collected package of matrices.
+    """
+    fig = go.Figure(layout_template="plotly_dark")
+    if series is None or series.empty:
+        title = "Нет данных для графика"
+        if orders:
+            title = f"{title} (ордеров {int(orders)})"
+        fig.update_layout(
+            title=title,
+            height=320,
+            margin=dict(t=50, l=10, r=10, b=10),
+        )
+        return fig
+
+    max_gap = max(1, int(series["gap"].max()))
+    y_max = float(np.log2(max_gap + 1))
+    for order in sorted(series["order"].unique()):
+        part = series[series["order"] == order].sort_values("hist_back")
+        color = PROGNOSIS_ORDER_COLORS[(int(order) - 1) % len(PROGNOSIS_ORDER_COLORS)]
+        labels = [
+            PROGNOSIS_CLASS_LABELS.get(str(value), str(value))
+            for value in part["display_class"]
+        ]
+        customdata = list(zip(labels, part["gap"].tolist(), strict=True))
+        fig.add_scatter(
+            x=part["hist_back"],
+            y=np.log2(part["gap"].to_numpy(dtype=float) + 1.0),
+            mode="lines+markers",
+            name=f"ord: {int(order)}",
+            line=dict(color=color, width=1.5),
+            marker=dict(size=4, color=color),
+            customdata=customdata,
+            hovertemplate="%{customdata[0]} (%{customdata[1]})<extra></extra>",
+        )
+
+    zone_font = dict(size=10, color="rgba(255,255,255,0.65)")
+    for bound, name in lc.GAP_CLASS_BOUNDS:
+        if bound >= max_gap:
+            continue
+        label = PROGNOSIS_CLASS_LABELS[name]
+        fig.add_hline(
+            y=float(np.log2(bound + 1.5)),
+            line=dict(color="rgba(255,255,255,0.25)", width=1, dash="dot"),
+            annotation_text=f"{label} (0)" if bound == 0 else f"{label} (≤{bound})",
+            annotation_position="bottom right",
+            annotation_font=zone_font,
+        )
+    last_bound = lc.GAP_CLASS_BOUNDS[-1][0]
+    if max_gap > last_bound:
+        fig.add_annotation(
+            x=0.99,
+            y=y_max,
+            xref="paper",
+            yref="y",
+            text=f"{PROGNOSIS_CLASS_LABELS['very_rare']} (>{last_bound})",
+            showarrow=False,
+            xanchor="right",
+            yanchor="top",
+            font=zone_font,
+        )
+
+    if current_hist_back and (
+        int(series["hist_back"].min())
+        <= int(current_hist_back)
+        <= int(series["hist_back"].max())
+    ):
+        fig.add_vline(
+            x=int(current_hist_back),
+            line=dict(color="yellow", width=1, dash="dot"),
+            annotation_text=f"h={int(current_hist_back)}",
+            annotation_position="top",
+            annotation_font=dict(size=10, color="yellow"),
+        )
+
+    tick_values = [value for value in (0, 1, 2, 3, 5, 10, 20, 30, 40, 60, 100, 200) if value <= max_gap]
+    xaxis = dict(title="hist_back", showgrid=True, zeroline=False)
+    if hist_from is not None and hist_to is not None and int(hist_to) > int(hist_from):
+        xaxis["range"] = [int(hist_from), int(hist_to)]
+    fig.update_layout(
+        height=340,
+        margin=dict(t=30, l=10, r=10, b=10),
+        hovermode="x unified",
+        xaxis=xaxis,
+        yaxis=dict(
+            title="gap, log2",
+            showgrid=True,
+            zeroline=False,
+            range=[0, y_max + 0.4],
+            tickmode="array",
+            tickvals=[float(np.log2(value + 1)) for value in tick_values],
+            ticktext=[str(value) for value in tick_values],
+        ),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0,
+            font=dict(size=9),
+        ),
         modebar=dict(
             remove=[
                 "toimage", "pan", "select", "lasso",

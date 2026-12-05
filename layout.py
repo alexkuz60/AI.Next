@@ -278,6 +278,7 @@ def build_layout(
     calc_store: dict,
     fig_matrix: object,
     fig_chances: object,
+    fig_prognosis: object,
     mr_table: pd.DataFrame,
     filename: str,
     max_size: int,
@@ -652,6 +653,29 @@ def build_layout(
                                         ),
                                         id="id-graph-collapse",
                                         opened=True,
+                                    ),
+                                    dmc.Stack(
+                                        [
+                                            sectionHeader(
+                                                "Prognosis Analysis",
+                                                "id-but-toggle-prognosis",
+                                            ),
+                                            dmc.Collapse(
+                                                dcc.Loading(
+                                                    dcc.Graph(
+                                                        figure=fig_prognosis,
+                                                        id="id-prognosis",
+                                                        style={"height": "340px"},
+                                                        config={"responsive": True},
+                                                    ),
+                                                    type="circle",
+                                                    delay_show=300,
+                                                ),
+                                                id="id-prognosis-collapse",
+                                                opened=True,
+                                            ),
+                                        ],
+                                        gap=2,
                                     ),
                                 ],
                                 gap=2,

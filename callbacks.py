@@ -23,7 +23,14 @@ from layout import (
     sectionChevron,
 )
 from markers_store import MarkerStore, archive_digest
-from state import CalcCache, ChancesCache, FileEntry, FileStore, HistoryCache
+from state import (
+    CalcCache,
+    ChancesCache,
+    FileEntry,
+    FileStore,
+    HistoryCache,
+    PrognosisCache,
+)
 
 NO_UPDATE_15 = (no_update,) * 15
 NO_UPDATE_10 = (no_update,) * 10
@@ -417,6 +424,96 @@ def sync_chance_methods(
         rest = [item for item in current if item != ld.CHANCE_METHOD_HOMO]
         return data, rest or [ld.CHANCE_METHOD_TEST]
     return data, no_update
+
+
+def handle_prognosis(
+    file_props: dict | None,
+    matrix_size: int | None,
+    sorted_flag: bool | None,
+    hist_back: int | None,
+    matrix_hist: int | None,
+    store: FileStore,
+    cache: PrognosisCache | None = None,
+    marker_store: MarkerStore | None = None,
+) -> object:
+    """Build the winner-gap chart for the current package of matrices.
+
+    The visible window starts at ``hist_back`` and spans ``matrix_hist``
+    matrices, so the chart never renders the whole archive.  The series is
+    stored in the marker database per archive hash, matrix size and sorted
+    flag, and is reused on later runs instead of being recomputed.
+    """
+    if not file_props:
+        return no_update
+    entry = store.get(file_props.get("upload_id"))
+    if entry is None:
+        return no_update
+
+    rows = entry.data.shape[0]
+    m_size = max(2, min(int(matrix_size or config.STARTUP_MATRIX_SIZE), rows - 1))
+    hist_from = max(1, int(hist_back or 1))
+    span = max(1, int(matrix_hist or config.STARTUP_MATRIX_HIST))
+    hist_to = min(hist_from + span - 1, rows - m_size)
+    if hist_to < hist_from:
+        return no_update
+
+    key = (file_props.get("upload_id"), m_size, bool(sorted_flag), hist_from, hist_to)
+    series = cache.get(key) if cache is not None else None
+    if series is None:
+        series = _prognosis_window(
+            entry,
+            m_size,
+            bool(sorted_flag),
+            hist_from,
+            hist_to,
+            marker_store,
+        )
+        if cache is not None:
+            cache.put(key, series)
+    return lg.drawPrognosisChart(
+        series, hist_from, entry.orders, hist_from, hist_to
+    )
+
+
+def _prognosis_window(
+    entry: FileEntry,
+    matrix_size: int,
+    sorted_flag: bool,
+    hist_from: int,
+    hist_to: int,
+    marker_store: MarkerStore | None,
+) -> pd.DataFrame:
+    """Load the stored window, or compute the series once and persist it."""
+    archive = entry.filename
+    digest = archive_digest(entry.data)
+    if marker_store is not None:
+        stored = marker_store.load_prognosis(
+            archive=archive,
+            archive_hash=digest,
+            matrix_size=matrix_size,
+            sorted_flag=sorted_flag,
+            hist_from=hist_from,
+            hist_to=hist_to,
+        )
+        expected = (hist_to - hist_from + 1) * int(entry.orders or 1)
+        if len(stored) >= expected:
+            return stored
+
+    series = pipeline.compute_prognosis_series(
+        entry.data, matrix_size, sorted_flag=sorted_flag
+    )
+    if marker_store is not None and not series.empty:
+        marker_store.save_prognosis(
+            archive=archive,
+            archive_hash=digest,
+            matrix_size=matrix_size,
+            sorted_flag=sorted_flag,
+            series=series,
+        )
+    window = series[
+        (series["hist_back"] >= hist_from) & (series["hist_back"] <= hist_to)
+    ]
+    return window.reset_index(drop=True)
 
 
 def handle_upload(
@@ -1024,6 +1121,7 @@ def register_callbacks(
     marker_store: MarkerStore | None = None,
     history_cache: HistoryCache | None = None,
     chances_cache: ChancesCache | None = None,
+    prognosis_cache: PrognosisCache | None = None,
 ) -> None:
     """Register all Dash callbacks on the application instance."""
 
@@ -1181,6 +1279,27 @@ def register_callbacks(
         )
 
     @app.callback(
+        Output("id-prognosis", "figure"),
+        Input("id-calc-store", "data"),
+        Input("id-file-props-store", "data"),
+        Input("id-matrix-size", "value"),
+        Input("id-switch-sort", "checked"),
+        Input("id-hist-back", "value"),
+        Input("id-matrix-hist", "value"),
+    )
+    def update_prognosis(_calc_store, file_props, m_size, sorted_flag, hist_back, matrix_hist):
+        return handle_prognosis(
+            file_props,
+            m_size,
+            sorted_flag,
+            hist_back,
+            matrix_hist,
+            store,
+            prognosis_cache,
+            marker_store,
+        )
+
+    @app.callback(
         Output("id-matrix", "figure", allow_duplicate=True),
         Output("id-markov-deep", "value", allow_duplicate=True),
         Output("id-file-props-store", "data", allow_duplicate=True),
@@ -1235,6 +1354,17 @@ def register_callbacks(
             return opened, no_update, sectionChevron(opened), no_update, style
         opened = handle_toggle_section(chances_clicks, chances_open, ctx.triggered_id)
         return no_update, opened, no_update, sectionChevron(opened), no_update
+
+    @app.callback(
+        Output("id-prognosis-collapse", "opened"),
+        Output("id-but-toggle-prognosis", "children"),
+        Input("id-but-toggle-prognosis", "n_clicks"),
+        State("id-prognosis-collapse", "opened"),
+        prevent_initial_call=True,
+    )
+    def toggle_prognosis(n_clicks, is_open):
+        opened = handle_toggle_section(n_clicks, is_open)
+        return opened, sectionChevron(opened)
 
     @app.callback(
         Output("id-mr-collapse", "opened"),

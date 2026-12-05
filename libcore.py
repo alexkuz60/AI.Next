@@ -63,6 +63,26 @@ def track_freq_class(track_len: int, matrix_size: int) -> str:
     return "very_rare"
 
 
+GAP_CLASS_BOUNDS = (
+    (0, "repeated"),
+    (10, "very_frequent"),
+    (30, "normal"),
+    (40, "rare"),
+)
+
+
+def gap_freq_class(gap: int) -> str:
+    """Classify a winner by the number of draws it had not dropped (``gap``).
+
+    ``gap = 0`` is a repeat of the previous draw; the upper bounds are
+    inclusive and anything above the last bound is ``very_rare``.
+    """
+    for bound, name in GAP_CLASS_BOUNDS:
+        if gap <= bound:
+            return name
+    return "very_rare"
+
+
 def winner_range(
     order_index: int,
     max_nums: int,

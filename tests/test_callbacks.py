@@ -6,7 +6,7 @@ import pytest
 from dash import Patch, no_update
 
 import callbacks as cb
-from state import CalcCache, ChancesCache, FileStore
+from state import CalcCache, ChancesCache, FileStore, PrognosisCache
 
 
 def _content(text: str) -> str:
@@ -513,3 +513,18 @@ def test_cells_kept_on_track_change() -> None:
         if op["location"] == ["layout", "shapes"]
     )
     assert shapes[-1]["fillcolor"] == "white"
+
+
+def test_handle_prognosis_uses_cache() -> None:
+    store, calc_cache = FileStore(), CalcCache()
+    props = _upload(store, calc_cache)[3]
+    cache = PrognosisCache()
+
+    fig = cb.handle_prognosis(props, 3, False, 1, 2, store, cache)
+    assert len(fig.data) == 2
+    assert len(cache) == 1
+    assert list(fig.layout.xaxis.range) == [1, 2]
+
+    fig2 = cb.handle_prognosis(props, 3, False, 2, 2, store, cache)
+    assert len(cache) == 2
+    assert list(fig2.layout.xaxis.range) == [2, 3]

@@ -17,6 +17,17 @@ import libcore as lc
 if TYPE_CHECKING:
     from pipeline import CoreResult
 
+PROGNOSIS_COLUMNS = (
+    "hist_back",
+    "order",
+    "track",
+    "gap",
+    "track_len",
+    "freq_class",
+    "repeated",
+    "display_class",
+)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
@@ -94,6 +105,28 @@ CREATE TABLE IF NOT EXISTS matrix_tracks (
     repeated INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (matrix_id, track)
 );
+
+-- v1 stored a gap measured from the oldest appearance in the window.
+DROP TABLE IF EXISTS prognosis;
+
+CREATE TABLE IF NOT EXISTS prognosis_v2 (
+    archive TEXT NOT NULL,
+    archive_hash TEXT NOT NULL DEFAULT '',
+    matrix_size INTEGER NOT NULL,
+    sorted INTEGER NOT NULL DEFAULT 0,
+    hist_back INTEGER NOT NULL,
+    order_index INTEGER NOT NULL,
+    track INTEGER NOT NULL,
+    gap INTEGER NOT NULL,
+    track_len INTEGER NOT NULL,
+    freq_class TEXT NOT NULL DEFAULT '',
+    repeated INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (archive, archive_hash, matrix_size, sorted,
+                 hist_back, order_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_prognosis_v2_window
+    ON prognosis_v2(archive, archive_hash, matrix_size, sorted, hist_back);
 """
 
 
@@ -521,8 +554,119 @@ class MarkerStore:
             self._conn.execute("DELETE FROM matrices")
             self._conn.execute("DELETE FROM markers")
             self._conn.execute("DELETE FROM runs")
+            self._conn.execute("DELETE FROM prognosis_v2")
             self._conn.commit()
             self._cache.clear()
+
+    def save_prognosis(
+        self,
+        *,
+        archive: str,
+        archive_hash: str,
+        matrix_size: int,
+        sorted_flag: bool,
+        series: pd.DataFrame,
+    ) -> int:
+        """Persist a winner-gap series so later runs reuse it."""
+        if series is None or series.empty:
+            return 0
+        rows = [
+            (
+                archive,
+                archive_hash,
+                int(matrix_size),
+                int(bool(sorted_flag)),
+                int(row.hist_back),
+                int(row.order) - 1,
+                int(row.track),
+                int(row.gap),
+                int(row.track_len),
+                str(row.freq_class),
+                int(bool(row.repeated)),
+            )
+            for row in series.itertuples(index=False)
+        ]
+        with self._lock:
+            self._conn.executemany(
+                """
+                INSERT INTO prognosis_v2
+                    (archive, archive_hash, matrix_size, sorted, hist_back,
+                     order_index, track, gap, track_len, freq_class, repeated)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(archive, archive_hash, matrix_size, sorted,
+                            hist_back, order_index)
+                DO UPDATE SET track = excluded.track,
+                              gap = excluded.gap,
+                              track_len = excluded.track_len,
+                              freq_class = excluded.freq_class,
+                              repeated = excluded.repeated
+                """,
+                rows,
+            )
+            self._conn.commit()
+        return len(rows)
+
+    def load_prognosis(
+        self,
+        *,
+        archive: str,
+        archive_hash: str,
+        matrix_size: int,
+        sorted_flag: bool,
+        hist_from: int,
+        hist_to: int,
+    ) -> pd.DataFrame:
+        """Load a stored winner-gap window, empty when it is not collected yet."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT hist_back, order_index, track, gap, track_len,
+                       freq_class, repeated
+                FROM prognosis_v2
+                WHERE archive = ? AND archive_hash = ? AND matrix_size = ?
+                  AND sorted = ? AND hist_back BETWEEN ? AND ?
+                ORDER BY hist_back, order_index
+                """,
+                (
+                    archive,
+                    archive_hash,
+                    int(matrix_size),
+                    int(bool(sorted_flag)),
+                    int(hist_from),
+                    int(hist_to),
+                ),
+            ).fetchall()
+        if not rows:
+            return pd.DataFrame(columns=PROGNOSIS_COLUMNS)
+        frame = pd.DataFrame([dict(row) for row in rows])
+        frame["order"] = frame["order_index"] + 1
+        frame["display_class"] = np.where(
+            frame["repeated"] == 1, "repeated", frame["freq_class"]
+        )
+        return frame[list(PROGNOSIS_COLUMNS)]
+
+    def prognosis_bounds(
+        self,
+        *,
+        archive: str,
+        archive_hash: str,
+        matrix_size: int,
+        sorted_flag: bool,
+    ) -> tuple[int, int] | None:
+        """Return the stored ``hist_back`` range for one archive window."""
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT MIN(hist_back) AS lo, MAX(hist_back) AS hi
+                FROM prognosis_v2
+                WHERE archive = ? AND archive_hash = ? AND matrix_size = ?
+                  AND sorted = ?
+                """,
+                (archive, archive_hash, int(matrix_size), int(bool(sorted_flag))),
+            ).fetchone()
+        if row is None or row["lo"] is None:
+            return None
+        return int(row["lo"]), int(row["hi"])
 
     def marker_stats(self, group_by: str | None = None) -> pd.DataFrame:
         """Return per-marker occurrence and winner-track statistics."""
