@@ -351,7 +351,7 @@ def matchPrognosis(
     chances: list[float] = []
     mr_list: list[np.ndarray] = []
     mr_index: dict[bytes, str] = {}
-    mr_map: list[list[str]] = []
+    mr_map: list[list[lc.MarkerHit]] = []
     occurrences: list[lc.MarkerOccurrence] = []
 
     tracks_num = len(leaps_zones)
@@ -362,7 +362,7 @@ def matchPrognosis(
         n_zones = len(track_zones)
         deep = 1
         signs_weight = 0
-        mr_track_map: list[str] = []
+        mr_track_map: list[lc.MarkerHit] = []
 
         for zone_pos, zone in enumerate(track_zones):
             if deep >= max_deep:
@@ -387,7 +387,7 @@ def matchPrognosis(
                 else:
                     marker_id = None
                     mr_name = lc.add_matrix_if_not_exists(mr_list, mr, mr_index)
-                mr_track_map.append(mr_name)
+                mr_track_map.append(lc.MarkerHit(deep=deep, name=mr_name))
                 occurrences.append(
                     lc.MarkerOccurrence(
                         track=tr,

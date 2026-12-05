@@ -58,6 +58,21 @@ def test_mr_table_max_deep_column() -> None:
     assert [_cells(row)[1] for row in rows] == ["5", "0", "7"]
 
 
+def test_mr_table_total_row() -> None:
+    children = mrTableData(_table())
+    foot = children[2].children
+    assert _cells(foot) == ["total", "", "2", "1"]
+
+
+def test_mr_table_total_row_counts_depths() -> None:
+    df = pd.DataFrame(
+        {"M0": [[1], "", [10, 14]], "M1": ["", [2], []]},
+        index=[0, 1, 2],
+    )
+    children = mrTableData(df)
+    assert _cells(children[2].children) == ["total", "", "3", "1"]
+
+
 def test_mr_table_highlights_winner_row() -> None:
     children = mrTableData(_table(), win_track=2)
     rows = _rows(children)

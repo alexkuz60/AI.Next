@@ -65,6 +65,13 @@ def fileInfoCard(
     )
 
 
+def _cellCount(value: object) -> int:
+    """Number of marker hits stored in one table cell."""
+    if isinstance(value, (list, tuple)):
+        return len(value)
+    return 0 if value == "" else 1
+
+
 def mrTableData(
     df: pd.DataFrame,
     win_track: int | None = None,
@@ -74,7 +81,8 @@ def mrTableData(
 
     Track numbers start at 1, matching the track selector.  The row of the
     winner track (``win_track``, 1-based) is highlighted.  ``track_max_deep``
-    holds the maximum event depth of every track (0-based index).
+    holds the maximum event depth of every track (0-based index).  The footer
+    row sums the marker hits over all tracks.
     """
     head = dmc.TableThead(
         dmc.TableTr(
@@ -103,7 +111,20 @@ def mrTableData(
             )
         else:
             rows.append(dmc.TableTr([dmc.TableTd(cell) for cell in cells]))
-    return [head, dmc.TableTbody(rows)]
+
+    totals = [
+        sum(_cellCount(value) for value in df[column].tolist())
+        for column in df.columns
+    ]
+    foot = dmc.TableTfoot(
+        dmc.TableTr(
+            [
+                dmc.TableTd(cell, fw=700)
+                for cell in ["total", ""] + [str(total) for total in totals]
+            ]
+        )
+    )
+    return [head, dmc.TableTbody(rows), foot]
 
 
 def historyTable(df: pd.DataFrame) -> dmc.Table:

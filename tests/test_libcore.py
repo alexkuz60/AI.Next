@@ -40,6 +40,24 @@ def test_format_markers_map_to_table() -> None:
     assert table.at[3, "M0"] == ""
 
 
+def test_make_markers_map_with_indices_uses_depths() -> None:
+    mr_map = [
+        [lc.MarkerHit(deep=1, name="M0"), lc.MarkerHit(deep=5, name="M1")],
+        [lc.MarkerHit(deep=10, name="M0"), lc.MarkerHit(deep=14, name="M0")],
+    ]
+    table = lc.make_markers_map_with_indices(mr_map, max_track=1)
+    assert table.at[0, "M0"] == [1]
+    assert table.at[0, "M1"] == [5]
+    assert table.at[1, "M0"] == [10, 14]
+    assert table.at[1, "M1"] == ""
+
+
+def test_make_markers_map_with_indices_plain_names_fall_back_to_position() -> None:
+    table = lc.make_markers_map_with_indices([["M0", "M1"]], max_track=0)
+    assert table.at[0, "M0"] == [0]
+    assert table.at[0, "M1"] == [1]
+
+
 def test_calc_waves_min_max_uses_diff_deep() -> None:
     diff_waves = np.array([[1, 10], [2, 20]])
     matrix_waves = np.array([[3, 30], [4, 40]])

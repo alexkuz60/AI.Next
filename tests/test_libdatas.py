@@ -101,6 +101,17 @@ def test_match_prognosis_nonzero(csv_4x20: np.ndarray) -> None:
     assert core.mr_table.shape[0] == 20
 
 
+def test_mr_table_cells_hold_depths(csv_4x20: np.ndarray) -> None:
+    import pipeline
+
+    core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
+    assert core.marker_occurrences
+    for occurrence in core.marker_occurrences:
+        cell = core.mr_table.at[occurrence.track, occurrence.marker_name]
+        assert cell != ""
+        assert occurrence.deep in cell
+
+
 def test_calc_inverse_matrix_shape() -> None:
     order_data = np.array([1, 2, 1, 3])
     matrix_f = ld.calcInverseMatrix(order_data[::-1], 4, 3, 3)

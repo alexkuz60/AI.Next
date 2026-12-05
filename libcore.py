@@ -31,6 +31,14 @@ class MarkerOccurrence:
     matrix: tuple[tuple[int, int, int], tuple[int, int, int]]
 
 
+@dataclass(frozen=True, slots=True)
+class MarkerHit:
+    """One marker hit inside a track: the marker name and the depth it was found at."""
+
+    deep: int
+    name: str
+
+
 FREQ_CLASSES = ("repeated", "very_frequent", "normal", "rare", "very_rare")
 
 
@@ -230,20 +238,31 @@ def format_markers_map_to_table(markers_map: dict[str, list[dict]], max_track: i
     return df.fillna("")
 
 
-def make_markers_map_with_indices(mr_map: list[list[str]], max_track: int) -> pd.DataFrame:
-    """Build a marker->position map for all tracks and format as a table."""
+def make_markers_map_with_indices(
+    mr_map: list[list[MarkerHit | str]], max_track: int
+) -> pd.DataFrame:
+    """Build a marker->depth map for all tracks and format as a table.
+
+    Every cell lists the depths at which the marker was found on that track.
+    A plain marker name (no depth) falls back to its position in the track
+    list, which keeps older callers working.
+    """
     result: dict[str, list[dict]] = {}
 
     for mr_index, mr_list in enumerate(mr_map):
-        positions_map: dict[str, list[int]] = {}
-        for pos, marker in enumerate(mr_list):
-            positions_map.setdefault(marker, []).append(pos)
+        depths_map: dict[str, list[int]] = {}
+        for pos, hit in enumerate(mr_list):
+            if isinstance(hit, MarkerHit):
+                marker, depth = hit.name, hit.deep
+            else:
+                marker, depth = hit, pos
+            depths_map.setdefault(marker, []).append(int(depth))
 
-        for marker, positions in positions_map.items():
+        for marker, depths in depths_map.items():
             result.setdefault(marker, []).append({
                 "track": mr_index,
-                "count": len(positions),
-                "pos": positions,
+                "count": len(depths),
+                "pos": depths,
             })
 
     return format_markers_map_to_table(result, max_track)
