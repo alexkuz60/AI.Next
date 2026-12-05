@@ -115,6 +115,13 @@ def test_diff_mode_and_drawer() -> None:
     assert cb.handle_toggle_drawer(1, True) is False
 
 
+def test_toggle_section_keeps_state_without_click() -> None:
+    assert cb.handle_toggle_section(None, True) is True
+    assert cb.handle_toggle_section(0, False) is False
+    assert cb.handle_toggle_section(1, True) is False
+    assert cb.handle_toggle_section(2, False) is True
+
+
 def test_3d_modal() -> None:
     store = FileStore()
     cache = CalcCache()

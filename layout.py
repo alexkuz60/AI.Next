@@ -21,6 +21,33 @@ def mode_icon(mode: int) -> DashIconify:
     return DashIconify(icon=ICON_NAMES[int(mode) % len(ICON_NAMES)])
 
 
+def sectionChevron(opened: bool) -> DashIconify:
+    """Chevron icon pointing down when the section is collapsed."""
+    return DashIconify(
+        icon="tabler:chevron-up" if opened else "tabler:chevron-down",
+        width=18,
+    )
+
+
+def sectionHeader(title: str, button_id: str, opened: bool = True) -> dmc.Group:
+    """Header of a collapsible workspace section with its toggle button."""
+    return dmc.Group(
+        [
+            dmc.Text(title, fw="bolder", size="sm"),
+            dmc.ActionIcon(
+                sectionChevron(opened),
+                id=button_id,
+                variant="subtle",
+                size="sm",
+                n_clicks=0,
+            ),
+        ],
+        justify="space-between",
+        gap="xs",
+        wrap="nowrap",
+    )
+
+
 def fileInfoCard(
     filename: str,
     arr_size: int,
@@ -498,15 +525,6 @@ def build_layout(
         fz=10,
     )
 
-    foot_drawer = dmc.Drawer(
-        [mr_table_component],
-        title="Relations Markers",
-        position="bottom",
-        size="60%",
-        padding="md",
-        id="id-foot-drawer",
-    )
-
     error_alert = dmc.Alert(
         id="id-error",
         title="Ошибка",
@@ -551,86 +569,169 @@ def build_layout(
     )
 
     matrix_panel = dmc.TabsPanel(
-        dmc.Grid(
-                [
-                    dmc.GridCol(
-                        [
-                            dcc.Slider(
-                                id="id-slider-balance",
-                                min=0.1,
-                                step=0.05,
-                                value=0.5,
-                                max=1.0,
-                                vertical=True,
-                                verticalHeight=900,
-                                updatemode="mouseup",
-                                persistence=True,
-                            )
-                        ],
-                        span=1,
-                        mt=0,
-                    ),
-                    dmc.GridCol(
-                        [
-                            dcc.Loading(
-                                dcc.Graph(
-                                    figure=fig_matrix,
-                                    id="id-matrix",
-                                    style={"height": "calc(100vh - 140px)"},
-                                    config={"responsive": True},
-                                ),
-                                type="circle",
-                                delay_show=300,
-                            )
-                        ],
-                        span=44,
-                    ),
-                    dmc.GridCol(
-                        [
+        dmc.Stack(
+            [
+                dmc.Grid(
+                    [
+                        dmc.GridCol(
                             dmc.Stack(
                                 [
-                                    dmc.Group(
+                                    dmc.Box(
+                                        id="id-splitter",
+                                        className="splitter-handle",
+                                        **{"aria-label": "Изменить высоту рядов"},
+                                    ),
+                                    dmc.Stack(
                                         [
-                                            dmc.Text("Next:", fw="bolder"),
-                                            dmc.Checkbox(
-                                                id="id-chances-all-orders",
-                                                label="All orders",
-                                                size="xs",
-                                                checked=False,
+                                            dmc.Button(
+                                                "50",
+                                                id="id-preset-50",
+                                                size="compact-xs",
+                                                variant="subtle",
+                                                px=2,
+                                                n_clicks=0,
+                                            ),
+                                            dmc.Button(
+                                                "65",
+                                                id="id-preset-65",
+                                                size="compact-xs",
+                                                variant="subtle",
+                                                px=2,
+                                                n_clicks=0,
+                                            ),
+                                            dmc.Button(
+                                                "35",
+                                                id="id-preset-35",
+                                                size="compact-xs",
+                                                variant="subtle",
+                                                px=2,
+                                                n_clicks=0,
                                             ),
                                         ],
-                                        justify="space-between",
-                                        gap="xs",
-                                        wrap="nowrap",
+                                        gap=2,
                                     ),
-                                    dmc.MultiSelect(
-                                        id="id-chances-methods",
-                                        data=ld.chancesMethodsData(False),
-                                        value=[ld.CHANCE_METHOD_TEST],
-                                        size="xs",
-                                        w="100%",
-                                        clearable=False,
-                                        hidePickedOptions=True,
-                                        comboboxProps={"withinPortal": False},
-                                    ),
-                                    dcc.Loading(
-                                        dcc.Graph(figure=fig_chances, id="id-chances"),
-                                        type="circle",
+                                    dmc.Box(
+                                        dcc.Slider(
+                                            id="id-slider-balance",
+                                            min=0.1,
+                                            step=0.05,
+                                            value=0.5,
+                                            max=1.0,
+                                            vertical=True,
+                                            verticalHeight=900,
+                                            updatemode="mouseup",
+                                            persistence=True,
+                                        ),
+                                        style={"display": "none"},
                                     ),
                                 ],
-                                align="stretch",
-                                gap="5",
-                            )
-                        ],
-                        span=5,
-                    ),
-                ],
-                columns=50,
-                overflow="scroll",
-                gutter=5,
-                ml=5,
-                mt=8,
-            ),
+                                gap=4,
+                                align="center",
+                                id="id-splitter-col",
+                                style={"height": "calc(100vh - 140px)"},
+                            ),
+                            span=1,
+                            mt=0,
+                        ),
+                        dmc.GridCol(
+                            dmc.Stack(
+                                [
+                                    sectionHeader(
+                                        "Waves & Matrix", "id-but-toggle-graph"
+                                    ),
+                                    dmc.Collapse(
+                                        dcc.Loading(
+                                            dcc.Graph(
+                                                figure=fig_matrix,
+                                                id="id-matrix",
+                                                style={"height": "calc(100vh - 180px)"},
+                                                config={"responsive": True},
+                                            ),
+                                            type="circle",
+                                            delay_show=300,
+                                        ),
+                                        id="id-graph-collapse",
+                                        opened=True,
+                                    ),
+                                ],
+                                gap=2,
+                            ),
+                            span=44,
+                        ),
+                        dmc.GridCol(
+                            dmc.Stack(
+                                [
+                                    sectionHeader("Next", "id-but-toggle-chances"),
+                                    dmc.Collapse(
+                                        dmc.Stack(
+                                            [
+                                                dmc.Group(
+                                                    [
+                                                        dmc.Checkbox(
+                                                            id="id-chances-all-orders",
+                                                            label="All orders",
+                                                            size="xs",
+                                                            checked=False,
+                                                        ),
+                                                    ],
+                                                    justify="space-between",
+                                                    gap="xs",
+                                                    wrap="nowrap",
+                                                ),
+                                                dmc.MultiSelect(
+                                                    id="id-chances-methods",
+                                                    data=ld.chancesMethodsData(False),
+                                                    value=[ld.CHANCE_METHOD_TEST],
+                                                    size="xs",
+                                                    w="100%",
+                                                    clearable=False,
+                                                    hidePickedOptions=True,
+                                                    comboboxProps={"withinPortal": False},
+                                                ),
+                                                dcc.Loading(
+                                                    dcc.Graph(
+                                                        figure=fig_chances,
+                                                        id="id-chances",
+                                                    ),
+                                                    type="circle",
+                                                ),
+                                            ],
+                                            align="stretch",
+                                            gap="5",
+                                        ),
+                                        id="id-chances-collapse",
+                                        opened=True,
+                                    ),
+                                ],
+                                gap=2,
+                            ),
+                            span=5,
+                        ),
+                    ],
+                    columns=50,
+                    overflow="scroll",
+                    gutter=5,
+                    ml=5,
+                    mt=8,
+                ),
+                dmc.Stack(
+                    [
+                        sectionHeader(
+                            "Relations Markers", "id-but-toggle-mr", opened=False
+                        ),
+                        dmc.Collapse(
+                            mr_table_component,
+                            id="id-mr-collapse",
+                            opened=False,
+                        ),
+                    ],
+                    gap=2,
+                    ml=5,
+                    mb="sm",
+                ),
+            ],
+            gap="xs",
+        ),
         value="matrix",
     )
 
@@ -716,7 +817,7 @@ def build_layout(
         mt="xs",
     )
 
-    app_main = dmc.AppShellMain([error_alert, tabs, foot_drawer, modal_3d, modal_clear_db])
+    app_main = dmc.AppShellMain([error_alert, tabs, modal_3d, modal_clear_db])
 
     return dmc.AppShell(
         [app_header, app_main],

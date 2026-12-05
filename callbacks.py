@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import dash_mantine_components as dmc
 import numpy as np
@@ -15,7 +15,13 @@ import libcore as lc
 import libdatas as ld
 import libgraphs as lg
 import pipeline
-from layout import fileInfoCard, historyContent, mode_icon, mrTableData
+from layout import (
+    fileInfoCard,
+    historyContent,
+    mode_icon,
+    mrTableData,
+    sectionChevron,
+)
 from markers_store import MarkerStore, archive_digest
 from state import CalcCache, ChancesCache, FileEntry, FileStore, HistoryCache
 
@@ -24,6 +30,37 @@ NO_UPDATE_10 = (no_update,) * 10
 
 # Triggers that move the matrix window: the picked cells no longer apply.
 CELL_RESET_TRIGGERS = ("id-hist-back",)
+
+
+@dataclass(frozen=True, slots=True)
+class WindowContext:
+    """Winner tracks of one matrix window, shared by upload, recalc and chances."""
+
+    win_tracks: list
+    win_track: int | None
+    other_win_tracks: list
+    repeated_track: int | None
+
+
+def window_context(
+    data: np.ndarray,
+    hist_back: int,
+    order: int,
+    orders: int,
+    order_data: np.ndarray,
+) -> WindowContext:
+    """Winner track of every order plus the current order's first-track repeat."""
+    win_tracks = [ld.winnerTrack(data, hist_back, idx) for idx in range(orders)]
+    win_track = win_tracks[order] if order < len(win_tracks) else None
+    other_win_tracks = [
+        track for idx, track in enumerate(win_tracks) if idx != order and track is not None
+    ]
+    repeated_track = (
+        win_track
+        if win_track is not None and order_data.size and int(order_data[0]) == win_track
+        else None
+    )
+    return WindowContext(win_tracks, win_track, other_win_tracks, repeated_track)
 
 
 def _view_revision(
@@ -297,17 +334,15 @@ def handle_chances(
     if entry is not None:
         order = min(order, entry.orders - 1)
 
-    win_tracks = (
-        [ld.winnerTrack(entry.data, int(hist_back or 0), o) for o in range(entry.orders)]
-        if entry is not None
-        else []
-    )
-    win_track = win_tracks[order] if order < len(win_tracks) else None
-    other_win_tracks = [
-        track
-        for idx, track in enumerate(win_tracks)
-        if idx != order and track is not None
-    ]
+    if entry is not None:
+        win_ctx = window_context(
+            entry.data, int(hist_back or 0), order, entry.orders, np.array([])
+        )
+        win_track = win_ctx.win_track
+        other_win_tracks = win_ctx.other_win_tracks
+    else:
+        win_track = None
+        other_win_tracks = []
 
     chances = _chances_values(
         core,
@@ -378,15 +413,9 @@ def handle_upload(
         )
         entry = store.get(upload_id)
         order_data = csv_arr[h_back: h_back + matrix_size, order]
-        win_tracks = [
-            ld.winnerTrack(csv_arr, h_back, o) for o in range(max_order)
-        ]
-        win_track = win_tracks[order]
-        other_win_tracks = [
-            track
-            for idx, track in enumerate(win_tracks)
-            if idx != order and track is not None
-        ]
+        win_ctx = window_context(csv_arr, h_back, order, max_order, order_data)
+        win_track = win_ctx.win_track
+        other_win_tracks = win_ctx.other_win_tracks
         core = pipeline.compute_core(
             order_data,
             matrix_size,
@@ -396,13 +425,7 @@ def handle_upload(
             marker_resolver=marker_store.resolve if marker_store else None,
         )
         deep = min(deep, len(core.levels_fft) - 1)
-        repeated_track = (
-            win_track
-            if win_track is not None
-            and order_data.size
-            and int(order_data[0]) == win_track
-            else None
-        )
+        repeated_track = win_ctx.repeated_track
         if marker_store is not None:
             marker_store.save_core(
                 core,
@@ -602,23 +625,10 @@ def handle_recalc(
                 cells_store,
             )
 
-        win_tracks = [
-            ld.winnerTrack(data, h_back, o) for o in range(entry.orders)
-        ]
-        win_track = win_tracks[order]
-        other_win_tracks = [
-            track
-            for idx, track in enumerate(win_tracks)
-            if idx != order and track is not None
-        ]
-
-        repeated_track = (
-            win_track
-            if win_track is not None
-            and order_data.size
-            and int(order_data[0]) == win_track
-            else None
-        )
+        win_ctx = window_context(data, h_back, order, entry.orders, order_data)
+        win_track = win_ctx.win_track
+        other_win_tracks = win_ctx.other_win_tracks
+        repeated_track = win_ctx.repeated_track
         if marker_store is not None:
             marker_store.save_core(
                 core,
@@ -695,11 +705,13 @@ def handle_click(
         return no_update, no_update, no_update, no_update
 
     point = click_data["points"][0]
-    if int(point.get("curveNumber", 0)) < lg.WAVE_TRACE_COUNT:
-        return no_update, no_update, no_update, no_update
-
     core = calc_cache.get(calc_store.get("calc_id"))
     if core is None:
+        return no_update, no_update, no_update, no_update
+
+    index_map = lg.trace_index_map(core.calc_f)
+    matrix_indexes = {index_map[uid] for uid in lg.matrix_trace_uids(core.calc_f)}
+    if int(point.get("curveNumber", -1)) not in matrix_indexes:
         return no_update, no_update, no_update, no_update
 
     balance = min(1.0, max(0.1, float(slider_val or 0.5)))
@@ -768,6 +780,17 @@ def handle_toggle_drawer(n_clicks: int | None, is_open: bool | None) -> bool:
     """Toggle the foot drawer open/closed."""
     if not n_clicks:
         return False
+    return not bool(is_open)
+
+
+def handle_toggle_section(
+    n_clicks: int | None,
+    is_open: bool | None,
+    triggered_id: str | None = None,
+) -> bool:
+    """Toggle one collapsible workspace section, keeping its state on no click."""
+    if not n_clicks:
+        return bool(is_open)
     return not bool(is_open)
 
 
@@ -1154,13 +1177,38 @@ def register_callbacks(
         return handle_diff_mode(mode0, mode1, mode2, file_props, ctx.triggered_id)
 
     @app.callback(
-        Output("id-foot-drawer", "opened"),
-        Input("id-but-view-foot-drawer", "n_clicks"),
-        State("id-foot-drawer", "opened"),
+        Output("id-graph-collapse", "opened"),
+        Output("id-chances-collapse", "opened"),
+        Output("id-but-toggle-graph", "children"),
+        Output("id-but-toggle-chances", "children"),
+        Output("id-splitter-col", "style"),
+        Input("id-but-toggle-graph", "n_clicks"),
+        Input("id-but-toggle-chances", "n_clicks"),
+        State("id-graph-collapse", "opened"),
+        State("id-chances-collapse", "opened"),
         prevent_initial_call=True,
     )
-    def toggle_foot_drawer(n_clicks, is_open):
-        return handle_toggle_drawer(n_clicks, is_open)
+    def toggle_sections(graph_clicks, chances_clicks, graph_open, chances_open):
+        if ctx.triggered_id == "id-but-toggle-graph":
+            opened = handle_toggle_section(graph_clicks, graph_open, ctx.triggered_id)
+            style = {"height": "calc(100vh - 140px)"} if opened else {"display": "none"}
+            return opened, no_update, sectionChevron(opened), no_update, style
+        opened = handle_toggle_section(chances_clicks, chances_open, ctx.triggered_id)
+        return no_update, opened, no_update, sectionChevron(opened), no_update
+
+    @app.callback(
+        Output("id-mr-collapse", "opened"),
+        Output("id-but-toggle-mr", "children"),
+        Output("id-but-view-foot-drawer", "children"),
+        Input("id-but-toggle-mr", "n_clicks"),
+        Input("id-but-view-foot-drawer", "n_clicks"),
+        State("id-mr-collapse", "opened"),
+        prevent_initial_call=True,
+    )
+    def toggle_foot_drawer(mr_clicks, header_clicks, is_open):
+        opened = handle_toggle_drawer(mr_clicks or header_clicks, is_open)
+        chevron = sectionChevron(opened)
+        return opened, chevron, chevron
 
     @app.callback(
         Output("id-3d-modal", "opened", allow_duplicate=True),
