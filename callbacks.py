@@ -28,6 +28,51 @@ from state import CalcCache, ChancesCache, FileEntry, FileStore, HistoryCache
 NO_UPDATE_15 = (no_update,) * 15
 NO_UPDATE_10 = (no_update,) * 10
 
+# Named outputs of the multi-output callbacks.  The order here is the only
+# place that has to match the ``Output(...)`` declarations; every return uses
+# ``outputs(spec, **values)`` so a missing value becomes ``no_update`` instead
+# of shifting the following ones into the wrong component.
+UPLOAD_OUTPUTS = (
+    "matrix",
+    "chances",
+    "calc_store",
+    "file_props",
+    "order_data",
+    "order_value",
+    "track_data",
+    "track_value",
+    "info_card",
+    "matrix_max",
+    "matrix_value",
+    "mr_table",
+    "error_text",
+    "error_style",
+    "cells",
+)
+
+RECALC_OUTPUTS = (
+    "matrix",
+    "chances",
+    "calc_store",
+    "info_card",
+    "mr_table",
+    "track_data",
+    "error_text",
+    "error_style",
+    "file_props",
+    "cells",
+)
+
+CLICK_OUTPUTS = ("matrix", "deep", "file_props", "cells")
+
+
+def outputs(spec: Sequence[str], **values) -> tuple:
+    """Build a multi-output tuple by name; unset names stay ``no_update``."""
+    unknown = set(values) - set(spec)
+    if unknown:
+        raise KeyError(f"unknown outputs: {sorted(unknown)}")
+    return tuple(values.get(name, no_update) for name in spec)
+
 # Triggers that move the matrix window: the picked cells no longer apply.
 CELL_RESET_TRIGGERS = ("id-hist-back",)
 
@@ -485,26 +530,29 @@ def handle_upload(
             {"label": f"Order {i + 1}", "value": str(i + 1)} for i in range(max_order)
         ]
         error_text, error_style = _ok()
-        return (
-            fig_matrix,
-            fig_chances,
-            {"calc_id": calc_id, "track_num": track_num},
-            props,
-            orders_list,
-            "1",
-            ld.setTrackList(track_num, max_nums, h_back, win_track),
-            str(track_num + 1),
-            fileInfoCard(filename, matrix_max, max_order, max_nums, core.calc_time),
-            matrix_max - h_back,
-            matrix_size,
-            mrTableData(core.mr_table, win_track, core.track_max_deep),
-            error_text,
-            error_style,
-            {},
+        return outputs(
+            UPLOAD_OUTPUTS,
+            matrix=fig_matrix,
+            chances=fig_chances,
+            calc_store={"calc_id": calc_id, "track_num": track_num},
+            file_props=props,
+            order_data=orders_list,
+            order_value="1",
+            track_data=ld.setTrackList(track_num, max_nums, h_back, win_track),
+            track_value=str(track_num + 1),
+            info_card=fileInfoCard(
+                filename, matrix_max, max_order, max_nums, core.calc_time
+            ),
+            matrix_max=matrix_max - h_back,
+            matrix_value=matrix_size,
+            mr_table=mrTableData(core.mr_table, win_track, core.track_max_deep),
+            error_text=error_text,
+            error_style=error_style,
+            cells={},
         )
     except Exception as exc:
         error_text, error_style = _error(f"Не удалось загрузить файл: {exc}")
-        return (no_update,) * 12 + (error_text, error_style, no_update)
+        return outputs(UPLOAD_OUTPUTS, error_text=error_text, error_style=error_style)
 
 
 VIEW_TRIGGERS = ("id-track-select", "id-slider-balance", "id-markov-deep")
@@ -596,33 +644,25 @@ def handle_recalc(
 
         if triggered_id in VIEW_TRIGGERS:
             if triggered_id == "id-track-select":
-                return (
-                    _track_patch(core, deep, track_num, balance, cells),
-                    no_update,
-                    {"calc_id": calc_id, "track_num": track_num},
-                    no_update,
-                    no_update,
-                    no_update,
-                    no_update,
-                    no_update,
-                    no_update,
-                    cells_store,
+                return outputs(
+                    RECALC_OUTPUTS,
+                    matrix=_track_patch(core, deep, track_num, balance, cells),
+                    calc_store={"calc_id": calc_id, "track_num": track_num},
+                    cells=cells_store,
                 )
             if triggered_id == "id-slider-balance":
-                return (_layout_patch(balance),) + (no_update,) * 8 + (cells_store,)
+                return outputs(
+                    RECALC_OUTPUTS,
+                    matrix=_layout_patch(balance),
+                    cells=cells_store,
+                )
             if deep == int(file_props.get("deep", 0)):
                 return NO_UPDATE_10
-            return (
-                _deep_patch(core, deep, track_num, balance, cells),
-                no_update,
-                no_update,
-                no_update,
-                no_update,
-                no_update,
-                no_update,
-                no_update,
-                {**file_props, "deep": deep},
-                cells_store,
+            return outputs(
+                RECALC_OUTPUTS,
+                matrix=_deep_patch(core, deep, track_num, balance, cells),
+                file_props={**file_props, "deep": deep},
+                cells=cells_store,
             )
 
         win_ctx = window_context(data, h_back, order, entry.orders, order_data)
@@ -667,23 +707,24 @@ def handle_recalc(
         )
 
         error_text, error_style = _ok()
-        return (
-            fig_matrix,
-            fig_chances,
-            {"calc_id": calc_id, "track_num": track_num},
-            fileInfoCard(
+        return outputs(
+            RECALC_OUTPUTS,
+            matrix=fig_matrix,
+            chances=fig_chances,
+            calc_store={"calc_id": calc_id, "track_num": track_num},
+            info_card=fileInfoCard(
                 entry.filename, rows, entry.orders, entry.nums, core.calc_time
             ),
-            mrTableData(core.mr_table, win_track, core.track_max_deep),
-            ld.setTrackList(track_num, entry.nums, h_back, win_track),
-            error_text,
-            error_style,
-            {**file_props, "deep": deep},
-            cells_store,
+            mr_table=mrTableData(core.mr_table, win_track, core.track_max_deep),
+            track_data=ld.setTrackList(track_num, entry.nums, h_back, win_track),
+            error_text=error_text,
+            error_style=error_style,
+            file_props={**file_props, "deep": deep},
+            cells=cells_store,
         )
     except Exception as exc:
         error_text, error_style = _error(f"Ошибка пересчёта: {exc}")
-        return (no_update,) * 7 + (error_text, error_style, no_update)
+        return outputs(RECALC_OUTPUTS, error_text=error_text, error_style=error_style)
 
 
 def handle_click(
@@ -702,17 +743,17 @@ def handle_click(
     updated file properties and the picked cells.
     """
     if not click_data or "points" not in click_data or not calc_store or not file_props:
-        return no_update, no_update, no_update, no_update
+        return outputs(CLICK_OUTPUTS)
 
     point = click_data["points"][0]
     core = calc_cache.get(calc_store.get("calc_id"))
     if core is None:
-        return no_update, no_update, no_update, no_update
+        return outputs(CLICK_OUTPUTS)
 
     index_map = lg.trace_index_map(core.calc_f)
     matrix_indexes = {index_map[uid] for uid in lg.matrix_trace_uids(core.calc_f)}
     if int(point.get("curveNumber", -1)) not in matrix_indexes:
-        return no_update, no_update, no_update, no_update
+        return outputs(CLICK_OUTPUTS)
 
     balance = min(1.0, max(0.1, float(slider_val or 0.5)))
     track_num = int(calc_store.get("track_num", core.track_num))
@@ -729,33 +770,32 @@ def handle_click(
         try:
             cell = [int(round(float(point["x"]))), int(round(float(point["y"])))]
         except (KeyError, TypeError, ValueError):
-            return no_update, no_update, no_update, no_update
+            return outputs(CLICK_OUTPUTS)
         if not (
             0 <= cell[0] < core.matrix_size
             and 0 <= cell[1] < len(core.levels_fft)
         ):
-            return no_update, no_update, no_update, no_update
+            return outputs(CLICK_OUTPUTS)
         cells = (
             [item for item in cells if item != cell]
             if cell in cells
             else cells + [cell]
         )
-        return (
-            _cell_patch(core, deep, track_num, balance, cells),
-            no_update,
-            no_update,
-            _cells_store(cells_store, order_num, cells),
+        return outputs(
+            CLICK_OUTPUTS,
+            matrix=_cell_patch(core, deep, track_num, balance, cells),
+            cells=_cells_store(cells_store, order_num, cells),
         )
 
     deep = int(point.get("y", 0))
     if not 0 <= deep < len(core.levels_fft):
-        return no_update, no_update, no_update, no_update
+        return outputs(CLICK_OUTPUTS)
 
-    return (
-        _deep_patch(core, deep, track_num, balance, cells),
-        deep,
-        {**file_props, "deep": deep},
-        no_update,
+    return outputs(
+        CLICK_OUTPUTS,
+        matrix=_deep_patch(core, deep, track_num, balance, cells),
+        deep=deep,
+        file_props={**file_props, "deep": deep},
     )
 
 

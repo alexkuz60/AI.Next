@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 
 import pytest
-from dash import Patch
+from dash import Patch, no_update
 
 import callbacks as cb
 from state import CalcCache, ChancesCache, FileStore
@@ -120,6 +120,37 @@ def test_toggle_section_keeps_state_without_click() -> None:
     assert cb.handle_toggle_section(0, False) is False
     assert cb.handle_toggle_section(1, True) is False
     assert cb.handle_toggle_section(2, False) is True
+
+
+def test_outputs_fills_missing_names_with_no_update() -> None:
+    result = cb.outputs(cb.CLICK_OUTPUTS, deep=3)
+    assert len(result) == len(cb.CLICK_OUTPUTS)
+    assert result[1] == 3
+    assert all(item is no_update for index, item in enumerate(result) if index != 1)
+
+
+def test_outputs_rejects_unknown_names() -> None:
+    with pytest.raises(KeyError):
+        cb.outputs(cb.CLICK_OUTPUTS, bogus=1)
+
+
+def test_output_specs_match_registered_callbacks() -> None:
+    from dash import Dash
+
+    import app_next
+
+    app = app_next.app
+    assert isinstance(app, Dash)
+    counts = sorted(
+        len(entry["outputs_indices"])
+        for entry in app.callback_map.values()
+        if entry.get("outputs_indices")
+    )
+    for spec in (cb.UPLOAD_OUTPUTS, cb.RECALC_OUTPUTS, cb.CLICK_OUTPUTS):
+        assert len(spec) in counts
+    assert len(set(cb.UPLOAD_OUTPUTS)) == len(cb.UPLOAD_OUTPUTS)
+    assert len(set(cb.RECALC_OUTPUTS)) == len(cb.RECALC_OUTPUTS)
+    assert len(set(cb.CLICK_OUTPUTS)) == len(cb.CLICK_OUTPUTS)
 
 
 def test_3d_modal() -> None:
