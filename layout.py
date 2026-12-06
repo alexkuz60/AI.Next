@@ -661,15 +661,24 @@ def build_layout(
                                                 "id-but-toggle-prognosis",
                                             ),
                                             dmc.Collapse(
-                                                dcc.Loading(
-                                                    dcc.Graph(
-                                                        figure=fig_prognosis,
-                                                        id="id-prognosis",
-                                                        style={"height": "340px"},
-                                                        config={"responsive": True},
-                                                    ),
-                                                    type="circle",
-                                                    delay_show=300,
+                                                dmc.Stack(
+                                                    [
+                                                        dcc.Loading(
+                                                            dcc.Graph(
+                                                                figure=fig_prognosis,
+                                                                id="id-prognosis",
+                                                                style={
+                                                                    "height": "340px"
+                                                                },
+                                                                config={
+                                                                    "responsive": True
+                                                                },
+                                                            ),
+                                                            type="circle",
+                                                            delay_show=300,
+                                                        ),
+                                                    ],
+                                                    gap="xs",
                                                 ),
                                                 id="id-prognosis-collapse",
                                                 opened=True,

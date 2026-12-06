@@ -494,14 +494,19 @@ def drawPrognosisChart(
     hist_from: int | None = None,
     hist_to: int | None = None,
 ) -> go.Figure:
-    """Gap of the winner track by ``hist_back``, one line per archive order.
+    """Gap and max depth of the winner track by ``hist_back``, per order.
 
     ``gap`` is the number of draws since the winner track last appeared in the
-    matrix window.  The y axis is ``log2(gap + 1)`` so the long tail does not
-    flatten the low values; tick labels still show the raw gap.  Horizontal
-    dotted lines mark the frequency-class zones, and the current window is a
-    yellow vertical line.  ``hist_from``/``hist_to`` pin the visible window so
-    the chart shows only the collected package of matrices.
+    matrix window; ``track_len`` is its ``max_deep``, the number of appearances
+    in the window.  Each order gets a line for the gap on the left log axis
+    and a translucent bar for the max depth in the same order colour on its
+    own linear right axis, so the two scales do not fight each other.  Bars
+    share the legend group of their order line, so the legend toggle of
+    ``ord: N`` switches the line and its deep layer together.
+    Horizontal dotted lines mark the frequency-class
+    zones, and the current window is a yellow vertical line.
+    ``hist_from``/``hist_to`` pin the visible window so the chart shows only
+    the collected package of matrices.
     """
     fig = go.Figure(layout_template="plotly_dark")
     if series is None or series.empty:
@@ -517,23 +522,47 @@ def drawPrognosisChart(
 
     max_gap = max(1, int(series["gap"].max()))
     y_max = float(np.log2(max_gap + 1))
-    for order in sorted(series["order"].unique()):
+    order_ids = sorted(series["order"].unique())
+
+    for order in order_ids:
+        part = series[series["order"] == order].sort_values("hist_back")
+        color = PROGNOSIS_ORDER_COLORS[(int(order) - 1) % len(PROGNOSIS_ORDER_COLORS)]
+        fig.add_bar(
+            x=part["hist_back"],
+            y=part["track_len"].to_numpy(dtype=float),
+            name=f"ord: {int(order)} deep",
+            marker=dict(color=color, line=dict(width=0)),
+            opacity=0.3,
+            customdata=part["track_len"].tolist(),
+            hovertemplate=f"ord {int(order)} · deep %{{customdata}}<extra></extra>",
+            showlegend=False,
+            legendgroup=f"ord{int(order)}",
+            yaxis="y2",
+        )
+
+    for order in order_ids:
         part = series[series["order"] == order].sort_values("hist_back")
         color = PROGNOSIS_ORDER_COLORS[(int(order) - 1) % len(PROGNOSIS_ORDER_COLORS)]
         labels = [
             PROGNOSIS_CLASS_LABELS.get(str(value), str(value))
             for value in part["display_class"]
         ]
-        customdata = list(zip(labels, part["gap"].tolist(), strict=True))
+        customdata = list(
+            zip(labels, part["gap"].tolist(), part["track_len"].tolist(), strict=True)
+        )
         fig.add_scatter(
             x=part["hist_back"],
             y=np.log2(part["gap"].to_numpy(dtype=float) + 1.0),
             mode="lines+markers",
             name=f"ord: {int(order)}",
+            legendgroup=f"ord{int(order)}",
             line=dict(color=color, width=1.5),
             marker=dict(size=4, color=color),
             customdata=customdata,
-            hovertemplate="%{customdata[0]} (%{customdata[1]})<extra></extra>",
+            hovertemplate=(
+                f"ord {int(order)} · %{{customdata[0]}} (%{{customdata[1]}})"
+                " · deep %{customdata[2]}<extra></extra>"
+            ),
         )
 
     zone_font = dict(size=10, color="rgba(255,255,255,0.65)")
@@ -541,23 +570,35 @@ def drawPrognosisChart(
         if bound >= max_gap:
             continue
         label = PROGNOSIS_CLASS_LABELS[name]
+        line_y = float(np.log2(bound + 1.5))
         fig.add_hline(
-            y=float(np.log2(bound + 1.5)),
+            y=line_y,
             line=dict(color="rgba(255,255,255,0.25)", width=1, dash="dot"),
-            annotation_text=f"{label} (0)" if bound == 0 else f"{label} (≤{bound})",
-            annotation_position="bottom right",
-            annotation_font=zone_font,
+        )
+        fig.add_annotation(
+            x=0.5,
+            y=line_y,
+            xref="paper",
+            yref="y",
+            text=f"{label} (0)" if bound == 0 else f"{label} (≤{bound})",
+            showarrow=False,
+            xanchor="center",
+            yanchor="bottom",
+            yshift=2,
+            bgcolor="rgba(17,17,17,0.72)",
+            borderpad=2,
+            font=zone_font,
         )
     last_bound = lc.GAP_CLASS_BOUNDS[-1][0]
     if max_gap > last_bound:
         fig.add_annotation(
-            x=0.99,
+            x=0.01,
             y=y_max,
             xref="paper",
             yref="y",
             text=f"{PROGNOSIS_CLASS_LABELS['very_rare']} (>{last_bound})",
             showarrow=False,
-            xanchor="right",
+            xanchor="left",
             yanchor="top",
             font=zone_font,
         )
@@ -583,6 +624,8 @@ def drawPrognosisChart(
         height=340,
         margin=dict(t=30, l=10, r=10, b=10),
         hovermode="x unified",
+        barmode="overlay",
+        bargap=0.3,
         xaxis=xaxis,
         yaxis=dict(
             title="gap, log2",
@@ -593,6 +636,18 @@ def drawPrognosisChart(
             tickvals=[float(np.log2(value + 1)) for value in tick_values],
             ticktext=[str(value) for value in tick_values],
         ),
+        yaxis2=dict(
+            title="deep",
+            overlaying="y",
+            side="right",
+            showgrid=False,
+            zeroline=False,
+            rangemode="tozero",
+            showline=False,
+            ticks="",
+            tickfont=dict(size=10, color="rgba(255,255,255,0.55)"),
+            title_font=dict(size=10, color="rgba(255,255,255,0.55)"),
+        ),
         legend=dict(
             orientation="h",
             yanchor="bottom",
@@ -600,6 +655,7 @@ def drawPrognosisChart(
             xanchor="left",
             x=0,
             font=dict(size=9),
+            groupclick="togglegroup",
         ),
         modebar=dict(
             remove=[

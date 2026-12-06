@@ -521,7 +521,7 @@ def test_handle_prognosis_uses_cache() -> None:
     cache = PrognosisCache()
 
     fig = cb.handle_prognosis(props, 3, False, 1, 2, store, cache)
-    assert len(fig.data) == 2
+    assert len(fig.data) == 4
     assert len(cache) == 1
     assert list(fig.layout.xaxis.range) == [1, 2]
 

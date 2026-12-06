@@ -257,12 +257,25 @@ def test_draw_prognosis_chart_lines_and_zones() -> None:
         }
     )
     fig = lg.drawPrognosisChart(series, 2, 2)
-    assert len(fig.data) == 2
-    assert fig.data[0].name == "ord: 1"
-    assert list(fig.data[0].y) == [0.0, 1.0, 2.0]
+    assert len(fig.data) == 4
+    bars = [trace for trace in fig.data if trace.type == "bar"]
+    lines = [trace for trace in fig.data if trace.type == "scatter"]
+    assert [trace.name for trace in bars] == ["ord: 1 deep", "ord: 2 deep"]
+    assert [trace.name for trace in lines] == ["ord: 1", "ord: 2"]
+    assert list(bars[0].y) == [2.0, 1.0, 0.0]
+    assert list(bars[0].customdata) == [2, 1, 0]
+    assert bars[0].yaxis == "y2"
+    assert bars[0].marker.color == lines[0].line.color
+    assert bars[0].opacity == 0.3
+    assert fig.layout.barmode == "overlay"
+    assert fig.layout.yaxis2.overlaying == "y"
+    assert fig.layout.yaxis2.side == "right"
+    assert fig.layout.yaxis2.rangemode == "tozero"
+    assert list(lines[0].y) == [0.0, 1.0, 2.0]
     assert fig.layout.hovermode == "x unified"
-    assert fig.data[0].customdata[0][0] == "повтор"
-    assert fig.data[0].customdata[0][1] == 0
+    assert lines[0].customdata[0][0] == "повтор"
+    assert lines[0].customdata[0][1] == 0
+    assert lines[0].customdata[0][2] == 2
     shapes = fig.layout.shapes
     assert len(shapes) == 2
     # Only the repeat/very-frequent boundary (between gap 0 and 1) is below
@@ -271,6 +284,29 @@ def test_draw_prognosis_chart_lines_and_zones() -> None:
     assert fig.layout.annotations[0].text == "повтор (0)"
     assert shapes[1].x0 == 2
     assert list(fig.layout.yaxis.ticktext) == ["0", "1", "2", "3"]
+
+
+def test_draw_prognosis_chart_legend_groups_sync_deep_layers() -> None:
+    series = pd.DataFrame(
+        {
+            "hist_back": [1, 2, 1, 2],
+            "order": [1, 1, 2, 2],
+            "track": [1, 1, 2, 2],
+            "gap": [0, 5, 1, 7],
+            "track_len": [3, 2, 4, 1],
+            "freq_class": ["repeated", "very_frequent"] * 2,
+            "repeated": [True, False] * 2,
+            "display_class": ["repeated", "very_frequent"] * 2,
+        }
+    )
+    fig = lg.drawPrognosisChart(series, 1, 2, 1, 2)
+    bars = [trace for trace in fig.data if trace.type == "bar"]
+    lines = [trace for trace in fig.data if trace.type == "scatter"]
+    assert [trace.legendgroup for trace in bars] == ["ord1", "ord2"]
+    assert [trace.legendgroup for trace in lines] == ["ord1", "ord2"]
+    assert all(trace.showlegend is False for trace in bars)
+    assert fig.layout.legend.groupclick == "togglegroup"
+    assert list(bars[1].y) == [4.0, 1.0]
 
 
 def test_draw_prognosis_chart_empty() -> None:

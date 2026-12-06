@@ -470,9 +470,7 @@ def handle_prognosis(
         )
         if cache is not None:
             cache.put(key, series)
-    return lg.drawPrognosisChart(
-        series, hist_from, entry.orders, hist_from, hist_to
-    )
+    return lg.drawPrognosisChart(series, hist_from, entry.orders, hist_from, hist_to)
 
 
 def _prognosis_window(
@@ -1287,7 +1285,14 @@ def register_callbacks(
         Input("id-hist-back", "value"),
         Input("id-matrix-hist", "value"),
     )
-    def update_prognosis(_calc_store, file_props, m_size, sorted_flag, hist_back, matrix_hist):
+    def update_prognosis(
+        _calc_store,
+        file_props,
+        m_size,
+        sorted_flag,
+        hist_back,
+        matrix_hist,
+    ):
         return handle_prognosis(
             file_props,
             m_size,
