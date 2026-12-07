@@ -74,9 +74,16 @@ def collect_array_with_run(
     orders: int | None = None,
     stride: int = 1,
 ) -> CollectRun:
-    """Compute and persist one matrix per history depth, return run totals."""
+    """Compute and persist one matrix per history depth, return run totals.
+
+    ``hist_back`` runs over ``hist_from .. hist_to`` inclusive in either
+    direction and stops at ``rows - matrix_size - 1``: the window is
+    ``hist_back .. hist_back + matrix_size - 1`` and the winner track is read
+    from the row above it, so the deepest window keeps that row in the archive.
+    """
+    digest = archive_digest(data)
     if sorted_flag:
-        data = np.sort(data, axis=1)
+        data = ld.apply_sort(data, True)
     rows = data.shape[0]
     if not 0 <= order_index < data.shape[1]:
         raise ValueError(f"Ордер {order_index + 1} вне диапазона 1..{data.shape[1]}")
@@ -84,7 +91,6 @@ def collect_array_with_run(
     stride = max(1, int(stride))
     orders = int(orders or data.shape[1])
     max_nums = int(data.max())
-    digest = archive_digest(data)
     run_id = store.start_run(
         archive=archive,
         archive_hash=digest,
@@ -101,13 +107,14 @@ def collect_array_with_run(
     start = time.perf_counter()
 
     step = -1 if hist_from >= hist_to else 1
+    max_hist_back = rows - int(matrix_size) - 1
     saved = 0
-    for hist_back in range(hist_from, hist_to - 1, step):
-        if hist_back < 0 or hist_back > rows - 2:
+    for hist_back in range(hist_from, hist_to + step, step):
+        if hist_back < 0 or hist_back > max_hist_back:
             continue
         if hist_back % stride:
             continue
-        m_size = min(int(matrix_size), rows - hist_back)
+        m_size = int(matrix_size)
         if m_size < 2:
             continue
 
@@ -127,6 +134,7 @@ def collect_array_with_run(
             0,
             deep_mode,
             marker_resolver=store.resolve,
+            with_fft=False,
         )
         store.save_core(
             core,

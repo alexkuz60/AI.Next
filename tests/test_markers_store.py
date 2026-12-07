@@ -305,7 +305,7 @@ def test_winner_probabilities_sorted() -> None:
 
 def test_marker_table_uses_exact_sorted_null() -> None:
     rows = []
-    for track in range(1, 18):
+    for track in range(0, 17):
         rows.append(
             {
                 "matrix_id": 1,
@@ -322,7 +322,7 @@ def test_marker_table_uses_exact_sorted_null() -> None:
                 "sorted": 1,
                 "deep_mode": 0,
                 "archive": "a.csv",
-                "is_winner": int(track == 1),
+                "is_winner": int(track == 0),
                 "freq_class": "normal",
                 "repeated": 0,
                 "track_len": 10,
@@ -418,4 +418,34 @@ def test_freq_and_holdout_tables(tmp_path, csv_4x20: np.ndarray) -> None:
     holdout = analyze_markers.holdout_table(df, 3, 1, 5)
     assert not holdout.empty
     assert "replicated" in holdout.columns
+    store.close()
+
+
+def test_collect_forward_range_includes_hist_to(tmp_path) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    data = np.arange(1, 21, dtype=int).reshape(10, 2)
+    saved = collect_markers.collect_array(data, "10x2.csv", 0, 1, 4, 3, store)
+    assert saved == 4
+    depths = [
+        int(row["hist_back"])
+        for row in store._conn.execute(
+            "SELECT hist_back FROM matrices ORDER BY hist_back"
+        )
+    ]
+    assert depths == [1, 2, 3, 4]
+    store.close()
+
+
+def test_collect_stops_before_winner_row(tmp_path) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    data = np.arange(1, 21, dtype=int).reshape(10, 2)
+    saved = collect_markers.collect_array(data, "10x2.csv", 0, 9, 1, 3, store)
+    assert saved == 10 - 3 - 1
+    depths = [
+        int(row["hist_back"])
+        for row in store._conn.execute(
+            "SELECT hist_back FROM matrices ORDER BY hist_back"
+        )
+    ]
+    assert depths == [1, 2, 3, 4, 5, 6]
     store.close()

@@ -142,3 +142,42 @@ def test_chances_methods_data_disables_homo() -> None:
     assert [
         item.get("disabled", False) for item in ld.chancesMethodsData(True)
     ] == [False, False]
+
+
+def test_extract_track_xy_stays_inside_matrix() -> None:
+    separate = np.zeros((6, 3), dtype=int)
+    separate[0, 0] = 1
+    separate[3, 0] = 1
+    cumulative = np.cumsum(separate, axis=0)
+
+    xy, _ = ld.extract_track_xy(separate, cumulative, 1)
+
+    assert int(xy[0].min()) >= 0
+    assert int(xy[0].max()) <= separate.shape[0] - 1
+
+
+def test_apply_sort_is_the_single_sorting_point() -> None:
+    data = np.array([[2, 1], [4, 3]])
+
+    assert ld.apply_sort(data, False) is data
+    assert ld.apply_sort(data, True).tolist() == [[1, 2], [3, 4]]
+    assert data.tolist() == [[2, 1], [4, 3]]
+
+
+def test_read_file_content_keeps_raw_order() -> None:
+    content = "data:text/csv;base64," + base64.b64encode(b"2\t1\n4\t3\n").decode()
+    arr, rows, cols = ld.readFileContent(content, True)
+
+    assert arr.tolist() == [[2, 1], [4, 3]]
+    assert (rows, cols) == (2, 2)
+
+
+def test_prepare_wave_fft_zero_levels_stay_zero() -> None:
+    levels = np.array([[1, 1], [0, 0], [-1, -1], [0, 0]])
+    data = ld.prepare_wave_fft_data(levels)
+
+    for column in range(levels.shape[1]):
+        fft_y = data[column]["fft_y"]
+        zero_rows = np.flatnonzero(levels[:, column] == 0)
+        assert np.all(fft_y[0, zero_rows] == 0)
+        assert np.all(fft_y[1, zero_rows] == 0)

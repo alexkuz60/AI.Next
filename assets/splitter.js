@@ -14,12 +14,33 @@
   var MIN = 0.1;
   var MAX = 1.0;
 
+  var pending = null;
+  var frame = 0;
+  var lastSent = null;
+
+  function flush() {
+    frame = 0;
+    if (pending === null) {
+      return;
+    }
+    var value = pending;
+    pending = null;
+    if (lastSent !== null && Math.abs(value - lastSent) < 0.002) {
+      return;
+    }
+    lastSent = value;
+    window.dash_clientside.set_props(SLIDER_ID, { value: value });
+  }
+
   function setBalance(value) {
     var clamped = Math.min(MAX, Math.max(MIN, value));
     if (!window.dash_clientside || !window.dash_clientside.set_props) {
       return;
     }
-    window.dash_clientside.set_props(SLIDER_ID, { value: clamped });
+    pending = clamped;
+    if (!frame) {
+      frame = window.requestAnimationFrame(flush);
+    }
   }
 
   function graphRect() {

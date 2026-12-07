@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import base64
 
+import numpy as np
 import pytest
 from dash import Patch, no_update
 
 import callbacks as cb
-from state import CalcCache, ChancesCache, FileStore, PrognosisCache
+from state import CalcCache, ChancesCache, FileEntry, FileStore, PrognosisCache
 
 
 def _content(text: str) -> str:
@@ -103,8 +104,8 @@ def test_recalc_missing_file() -> None:
         store,
         cache,
     )
-    assert result[7] != ""
-    assert result[8]["display"] == "block"
+    assert result[6] != ""
+    assert result[7]["display"] == "block"
 
 
 def test_diff_mode_and_drawer() -> None:
@@ -527,4 +528,57 @@ def test_handle_prognosis_uses_cache() -> None:
 
     fig2 = cb.handle_prognosis(props, 3, False, 2, 2, store, cache)
     assert len(cache) == 2
-    assert list(fig2.layout.xaxis.range) == [2, 3]
+    assert fig2.layout.xaxis.range is None
+    assert max(fig2.data[0].x) == 2
+
+
+def test_handle_recalc_missing_file_keeps_error_outputs() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = {"upload_id": "missing", "nums": 20, "orders": 4, "deep_mode": 0}
+    result = cb.handle_recalc(
+        "id-order-select", 1, "1", 1, 200, 0.5, "1",
+        False, False, 0, props, store, cache,
+    )
+    assert result[6] is not None
+    assert result[7] is not None
+    assert result[8] is no_update
+
+
+def test_recalc_sorted_toggle_uses_raw_archive(csv_4x20: np.ndarray) -> None:
+    store, cache = FileStore(), CalcCache()
+    upload_id = store.put(
+        FileEntry(filename="4x20.csv", data=csv_4x20, nums=20, orders=4)
+    )
+    props = {"upload_id": upload_id, "nums": 20, "orders": 4, "deep_mode": 0}
+
+    plain = cb.handle_recalc(
+        "id-but-recalc", 1, "1", 1, 5, 0.5, "1", False, False, 0, props, store, cache
+    )
+    sorted_rows = cb.handle_recalc(
+        "id-but-recalc", 1, "1", 1, 5, 0.5, "1", True, False, 0, props, store, cache
+    )
+
+    assert plain[0].to_json() != sorted_rows[0].to_json()
+    assert np.array_equal(store.get(upload_id).data, csv_4x20)
+
+
+def test_chances_all_orders_uses_per_order_cells(csv_4x20: np.ndarray) -> None:
+    import handlers as hd
+    import pipeline
+
+    entry = FileEntry(filename="4x20.csv", data=csv_4x20, nums=20, orders=4)
+    core = pipeline.compute_core(csv_4x20[1:6, 0], 5, 20, 0, 0)
+    cell_store = {"1": [[0, 0]], "2": [[1, 1]]}
+    got = hd._chances_values(
+        core, ["homo"], cell_store, True, entry, "u", 0, 1, 5, False, None
+    )
+
+    expected = np.zeros(20)
+    for idx in range(4):
+        cells = cell_store.get(str(idx + 1), [])
+        chances, sum_tracks = pipeline.compute_chances(csv_4x20[1:6, idx], 5, 20)
+        expected += np.asarray(
+            pipeline.chances_for_methods(chances, sum_tracks, ["homo"], cells)
+        )
+
+    assert got == pytest.approx(expected.tolist())

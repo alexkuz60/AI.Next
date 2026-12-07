@@ -65,8 +65,21 @@ def _load_csv_as_array(source: str | list[str], delimiter: str | None = None) ->
     return _parse_numeric_csv(text)
 
 
+def apply_sort(data: np.ndarray, sorted_flag: bool) -> np.ndarray:
+    """Return the archive rows sorted left-to-right when the flag is on.
+
+    This is the only place that decides whether a row is sorted, so upload,
+    recalculation, collection and the prognosis series always agree.
+    """
+    return np.sort(data, axis=1) if sorted_flag else data
+
+
 def readFileContent(content: str, sorted: bool) -> tuple[np.ndarray, int, int]:
-    """Decode a base64-encoded CSV upload and return data as numpy array."""
+    """Decode a base64-encoded CSV upload and return the raw data array.
+
+    The ``sorted`` argument is kept for callers written before the single
+    sorting point; sorting is applied later through :func:`apply_sort`.
+    """
     if not content or "," not in content:
         raise ValueError("Пустой файл")
 
@@ -84,9 +97,6 @@ def readFileContent(content: str, sorted: bool) -> tuple[np.ndarray, int, int]:
 
     arr_data = _parse_numeric_csv(decoded.decode("utf-8-sig"))
     matrix_max, max_order = arr_data.shape
-
-    if sorted:
-        arr_data = np.sort(arr_data, axis=1)
 
     return arr_data, matrix_max, max_order
 
@@ -170,8 +180,7 @@ def uploadFileByName(
     if matrix_size > max_size:
         matrix_size = max_size
 
-    if sorted:
-        csv_data = np.sort(csv_data, axis=1)
+    csv_data = apply_sort(csv_data, sorted)
 
     matrix_data = np.array(csv_data[hist_back: matrix_size + hist_back, :], dtype=int)
 
@@ -213,11 +222,13 @@ def prepare_wave_fft_data(
     fmin = masked.min(axis=0, keepdims=True)
     fmax = masked.max(axis=0, keepdims=True)
     denom = np.where((fmax - fmin) == 0, 1.0, fmax - fmin)
-    normalized = (masked - fmin) / denom
+    normalized = np.where(masks != 0, (masked - fmin) / denom, 0.0)
 
     wmin = levels_float.min(axis=0, keepdims=True)
     wmax = levels_float.max(axis=0, keepdims=True)
-    scaled = normalized * (wmax - wmin) + wmin
+    scaled = np.where(
+        masks != 0, normalized * (wmax - wmin) + wmin, 0.0
+    )
 
     positive = np.where(scaled >= 0, scaled, 0.0)
     negative = np.where(scaled < 0, scaled, 0.0)
@@ -291,7 +302,7 @@ def extract_track_xy(separate_data: np.ndarray, cumulative_data: np.ndarray, tra
 
     for i in range(len(x) - 1):
         if i > 0:
-            new_x.append(int(x[i]) - 1)
+            new_x.append(max(0, int(x[i]) - 1))
             new_y.append(int(y[i]) - 1)
             new_x.append(int(x[i]))
             new_y.append(int(y[i]))
@@ -362,7 +373,12 @@ def matchPrognosis(
     max_nums: int,
     marker_resolver: Callable[[np.ndarray], lc.MarkerRef] | None = None,
 ) -> PrognosisResult:
-    """Evaluate track chances based on wave relation patterns at transition zones."""
+    """Evaluate track chances based on wave relation patterns at transition zones.
+
+    Each zone is read at ``x`` with its two neighbours ``xp``/``xn`` clamped to
+    the matrix bounds, so the first and the last zone repeat the edge sample
+    instead of wrapping around.
+    """
     chances: list[float] = []
     mr_list: list[np.ndarray] = []
     mr_index: dict[bytes, str] = {}

@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import numpy as np
-import pandas as pd
 
 if TYPE_CHECKING:
     from pipeline import CoreResult
@@ -18,6 +17,15 @@ class FileEntry:
     data: np.ndarray
     nums: int
     orders: int
+    _sorted: np.ndarray | None = None
+
+    def data_for(self, sorted_flag: bool) -> np.ndarray:
+        """Return the archive rows sorted on demand, cached per entry."""
+        if not sorted_flag:
+            return self.data
+        if self._sorted is None:
+            self._sorted = np.sort(self.data, axis=1)
+        return self._sorted
 
 
 class FileStore:
@@ -44,24 +52,20 @@ class FileStore:
         return entry
 
 
-class HistoryCache:
-    """LRU cache of rendered history tab bodies.
-
-    Entries stay valid until the marker database changes, so ``clear`` is
-    called after a collection run or a database wipe.
-    """
+class LRUCache:
+    """Small LRU cache shared by the rendered and computed result caches."""
 
     def __init__(self, max_items: int = 8) -> None:
-        self._items: OrderedDict[tuple, list] = OrderedDict()
+        self._items: OrderedDict[tuple, object] = OrderedDict()
         self._max_items = max_items
 
-    def get(self, key: tuple) -> list | None:
+    def get(self, key: tuple):
         value = self._items.get(key)
         if value is not None:
             self._items.move_to_end(key)
         return value
 
-    def put(self, key: tuple, value: list) -> list:
+    def put(self, key: tuple, value):
         self._items[key] = value
         self._items.move_to_end(key)
         while len(self._items) > self._max_items:
@@ -75,63 +79,32 @@ class HistoryCache:
         return len(self._items)
 
 
-class ChancesCache:
+class HistoryCache(LRUCache):
+    """LRU cache of rendered history tab bodies.
+
+    Entries stay valid until the marker database changes, so ``clear`` is
+    called after a collection run or a database wipe.
+    """
+
+
+class ChancesCache(LRUCache):
     """LRU cache of per-order prognosis chances and cumulative tables.
 
-    Keyed by ``(upload_id, order, hist_back, matrix_size)``; the checkbox that
-    totals chances over all orders reuses these entries instead of recomputing
-    every order on each redraw.
+    Keyed by ``(upload_id, order, hist_back, matrix_size, sorted)``; the
+    checkbox that totals chances over all orders reuses these entries instead
+    of recomputing every order on each redraw.
     """
 
     def __init__(self, max_items: int = 64) -> None:
-        self._items: OrderedDict[tuple, tuple[list[float], np.ndarray]] = OrderedDict()
-        self._max_items = max_items
-
-    def get(self, key: tuple) -> tuple[list[float], np.ndarray] | None:
-        value = self._items.get(key)
-        if value is not None:
-            self._items.move_to_end(key)
-        return value
-
-    def put(
-        self, key: tuple, value: tuple[list[float], np.ndarray]
-    ) -> tuple[list[float], np.ndarray]:
-        self._items[key] = value
-        self._items.move_to_end(key)
-        while len(self._items) > self._max_items:
-            self._items.popitem(last=False)
-        return value
-
-    def __len__(self) -> int:
-        return len(self._items)
+        super().__init__(max_items)
 
 
-class PrognosisCache:
+class PrognosisCache(LRUCache):
     """LRU cache of winner-gap series per archive window.
 
     The series depends only on the archive, matrix size and sorted flag, so it
     survives order, depth, track and balance changes.
     """
-
-    def __init__(self, max_items: int = 8) -> None:
-        self._items: OrderedDict[tuple, pd.DataFrame] = OrderedDict()
-        self._max_items = max_items
-
-    def get(self, key: tuple) -> pd.DataFrame | None:
-        value = self._items.get(key)
-        if value is not None:
-            self._items.move_to_end(key)
-        return value
-
-    def put(self, key: tuple, value: pd.DataFrame) -> pd.DataFrame:
-        self._items[key] = value
-        self._items.move_to_end(key)
-        while len(self._items) > self._max_items:
-            self._items.popitem(last=False)
-        return value
-
-    def __len__(self) -> int:
-        return len(self._items)
 
 
 class CalcCache:

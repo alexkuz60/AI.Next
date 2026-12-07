@@ -370,7 +370,6 @@ def build_layout(
     scan_deep = dmc.NumberInput(
         id="id-markov-deep",
         min=0,
-        max=20,
         value=deep,
         prefix="M-deep: ",
         leftSection=DashIconify(icon="gravity-ui:list-timeline"),

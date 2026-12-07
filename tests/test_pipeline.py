@@ -119,6 +119,7 @@ def test_compute_prognosis_series_gap_and_class() -> None:
             [1, 2],
             [5, 6],
             [7, 8],
+            [9, 10],
         ],
         dtype=int,
     )
@@ -167,8 +168,41 @@ def test_prognosis_class_matches_gap_on_archive(csv_4x20: np.ndarray) -> None:
 
 
 def test_compute_prognosis_series_sorted_flag() -> None:
-    data = np.array([[3, 1], [2, 4], [5, 6], [7, 8]], dtype=int)
+    data = np.array([[3, 1], [2, 4], [5, 6], [7, 8], [9, 10]], dtype=int)
     plain = pipeline.compute_prognosis_series(data, 2, sorted_flag=False)
     ordered = pipeline.compute_prognosis_series(data, 2, sorted_flag=True)
     assert list(plain["track"]) != list(ordered["track"])
     assert list(ordered["track"]) == [1, 2, 3, 4]
+
+
+def test_prognosis_series_stops_before_winner_row() -> None:
+    data = np.arange(1, 13, dtype=int).reshape(6, 2)
+    series = pipeline.compute_prognosis_series(data, 3)
+    assert int(series["hist_back"].max()) == 6 - 3 - 1
+    assert int(series["hist_back"].min()) == 1
+
+
+def test_chances_for_methods_normalizes_each_method(csv_4x20: np.ndarray) -> None:
+    core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
+    cells = [[0, 0], [10, 1]]
+
+    test_only = pipeline.chances_for_methods(
+        core.chances, core.sum_tracks, ["test-marker"], cells
+    )
+    both = pipeline.chances_for_methods(
+        core.chances, core.sum_tracks, ["test-marker", "homo"], cells
+    )
+
+    assert sum(test_only) == pytest.approx(1.0)
+    assert sum(both) == pytest.approx(2.0)
+
+
+def test_compute_core_without_fft_keeps_markers(csv_4x20: np.ndarray) -> None:
+    full = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
+    light = pipeline.compute_core(
+        csv_4x20[1:201, 0], 200, 20, 0, 0, with_fft=False
+    )
+
+    assert light.levels_fft == {}
+    assert light.chances == pytest.approx(full.chances)
+    assert light.marker_occurrences == full.marker_occurrences

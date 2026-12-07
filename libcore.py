@@ -208,7 +208,7 @@ def chancesToPercentes(chances: list[float]) -> np.ndarray:
     floors = np.floor(scaled)
     remainder = int(round(1000 - floors.sum()))
     if remainder > 0:
-        order = np.argsort(-(scaled - floors))
+        order = np.argsort(-(scaled - floors), kind="stable")
         floors[order[:remainder]] += 1
     return floors / 10.0
 

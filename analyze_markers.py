@@ -105,7 +105,11 @@ def _bh_qvalues(pvals: np.ndarray) -> np.ndarray:
 
 
 def _add_range(df: pd.DataFrame) -> pd.DataFrame:
-    """Add the allowed winner range and the exact per-track winner probability."""
+    """Add the allowed winner range and the exact per-track winner probability.
+
+    Tracks are stored 0-based, so the 1-based ``range_lo``/``range_hi`` columns
+    are shifted down by one for the membership test and the probability index.
+    """
     df = df.copy()
     sorted_flag = df["sorted"].astype(bool) & (df["orders"] > 0)
     lo = np.where(sorted_flag, df["order_index"] + 1, 1)
@@ -117,7 +121,7 @@ def _add_range(df: pd.DataFrame) -> pd.DataFrame:
     df["range_lo"] = lo.astype(int)
     df["range_hi"] = hi.astype(int)
     df["range_size"] = (hi - lo + 1).astype(int)
-    df["in_range"] = (df["track"] >= lo) & (df["track"] <= hi)
+    df["in_range"] = (df["track"] >= lo - 1) & (df["track"] <= hi - 1)
 
     win_prob = np.zeros(len(df))
     if len(df):
@@ -131,7 +135,7 @@ def _add_range(df: pd.DataFrame) -> pd.DataFrame:
                 ),
                 dtype=float,
             )
-            index = tracks[positions] - 1
+            index = tracks[positions]
             valid = (index >= 0) & (index < probs.size)
             values = np.zeros(positions.size)
             values[valid] = probs[index[valid]]
@@ -247,7 +251,7 @@ def pair_table(df: pd.DataFrame, min_matrices: int) -> pd.DataFrame:
         for _, row in meta.iterrows()
     }
     ranges = {
-        int(matrix_id): (int(row["range_lo"]), int(row["range_hi"]))
+        int(matrix_id): (int(row["range_lo"]) - 1, int(row["range_hi"]) - 1)
         for matrix_id, row in meta.drop_duplicates("matrix_id").set_index("matrix_id").iterrows()
     }
     winners = (
