@@ -10,6 +10,7 @@ import numpy as np
 
 import config
 import libdatas as ld
+import packages
 import pipeline
 from markers_store import MarkerStore, archive_digest
 
@@ -51,6 +52,17 @@ def _parse_args() -> argparse.Namespace:
         type=int,
         default=1,
         help="шаг по hist_back; stride=matrix_size даёт неперекрывающиеся окна",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="процессов сбора; 1 — последовательно, 0 — по числу ядер",
+    )
+    parser.add_argument(
+        "--all-orders",
+        action="store_true",
+        help="собрать пакет по всем ордерам архива",
     )
     parser.add_argument(
         "--clear",
@@ -189,6 +201,14 @@ def collect_array(
     ).matrices_saved
 
 
+def _archive_name(csv_path: str | Path) -> str:
+    """Return the archive name stored in the database, relative when possible."""
+    archive = str(Path(csv_path))
+    with contextlib.suppress(ValueError):
+        archive = str(Path(csv_path).resolve().relative_to(config.BASE_DIR))
+    return archive
+
+
 def collect_with_run(
     csv_path: str | Path,
     order: int,
@@ -203,9 +223,7 @@ def collect_with_run(
 ) -> CollectRun:
     """Load a CSV and collect matrices, returning run totals."""
     data = ld._load_csv_as_array(str(csv_path))
-    archive = str(Path(csv_path))
-    with contextlib.suppress(ValueError):
-        archive = str(Path(csv_path).resolve().relative_to(config.BASE_DIR))
+    archive = _archive_name(csv_path)
     return collect_array_with_run(
         data,
         archive,
@@ -256,19 +274,43 @@ def main() -> None:
         if args.clear:
             store.clear_all()
             print("База очищена, начинаю сбор")
-        run = collect_with_run(
-            args.csv,
-            args.order,
-            args.hist_from,
-            args.hist_to,
-            args.matrix_size,
-            store,
-            sorted_flag=args.sorted,
-            deep_mode=args.deep_mode,
-            stride=args.stride,
-        )
-        print(f"Сохранено матриц: {run.matrices_saved}")
-        print(f"Время прогона: {run.duration_sec:.2f} сек")
+        if args.workers != 1 or args.all_orders:
+            data = ld._load_csv_as_array(args.csv)
+            order_indices = (
+                range(data.shape[1]) if args.all_orders else [args.order - 1]
+            )
+            runs = packages.collect_package(
+                data,
+                _archive_name(args.csv),
+                order_indices,
+                args.hist_from,
+                args.hist_to,
+                args.matrix_size,
+                store,
+                workers=args.workers,
+                sorted_flag=args.sorted,
+                deep_mode=args.deep_mode,
+                stride=args.stride,
+            )
+            for run in runs:
+                print(
+                    f"Ордер {run.order_index + 1}: сохранено матриц "
+                    f"{run.matrices_saved}, время {run.duration_sec:.2f} сек"
+                )
+        else:
+            run = collect_with_run(
+                args.csv,
+                args.order,
+                args.hist_from,
+                args.hist_to,
+                args.matrix_size,
+                store,
+                sorted_flag=args.sorted,
+                deep_mode=args.deep_mode,
+                stride=args.stride,
+            )
+            print(f"Сохранено матриц: {run.matrices_saved}")
+            print(f"Время прогона: {run.duration_sec:.2f} сек")
         print(f"Маркеров в словаре: {store.count_markers()}")
         print(f"Матриц в базе: {store.count_matrices()}")
         if args.stats:

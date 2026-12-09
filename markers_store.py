@@ -30,6 +30,13 @@ PROGNOSIS_COLUMNS = (
 
 SCHEMA_VERSION = 3
 
+BULK_INDEXES = (
+    "idx_matrix_markers_marker",
+    "idx_matrix_markers_matrix_track",
+    "idx_matrix_markers_deep",
+    "idx_matrix_markers_parity",
+)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
@@ -227,30 +234,53 @@ class MarkerStore:
         if cached is not None:
             return cached
 
-        values = (*key.level, *key.wave, int(key.deep_parity))
         with self._lock:
-            row = self._conn.execute(
-                "SELECT id, name FROM markers WHERE signature = ?", (signature,)
-            ).fetchone()
-            if row is None:
-                next_id = int(
-                    self._conn.execute(
-                        "SELECT COALESCE(MAX(id), 0) + 1 FROM markers"
-                    ).fetchone()[0]
-                )
-                ref = lc.MarkerRef(next_id, f"M{next_id - 1}")
-                self._conn.execute(
-                    """
-                    INSERT INTO markers
-                        (id, name, signature, l_prev, l_cur, l_next,
-                         w_prev, w_cur, w_next, deep_parity)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (ref.id, ref.name, signature, *values),
-                )
-                self._conn.commit()
-            else:
-                ref = lc.MarkerRef(int(row["id"]), str(row["name"]))
+            ref = self._resolve_locked(key, signature)
+            self._conn.commit()
+        return ref
+
+    def _resolve_locked(
+        self,
+        key: lc.MarkerKey,
+        signature: bytes | None = None,
+        next_id: list[int] | None = None,
+    ) -> lc.MarkerRef:
+        """Resolve a key without committing, reusing a shared id counter.
+
+        ``next_id`` is a one-element list so a batch insert can allocate ids
+        without a ``MAX(id)`` query per new marker.
+        """
+        signature = signature or marker_signature(key)
+        cached = self._cache.get(signature)
+        if cached is not None:
+            return cached
+
+        row = self._conn.execute(
+            "SELECT id, name FROM markers WHERE signature = ?", (signature,)
+        ).fetchone()
+        if row is None:
+            if next_id is None:
+                next_id = [
+                    int(
+                        self._conn.execute(
+                            "SELECT COALESCE(MAX(id), 0) + 1 FROM markers"
+                        ).fetchone()[0]
+                    )
+                ]
+            ref = lc.MarkerRef(next_id[0], f"M{next_id[0] - 1}")
+            next_id[0] += 1
+            values = (*key.level, *key.wave, int(key.deep_parity))
+            self._conn.execute(
+                """
+                INSERT INTO markers
+                    (id, name, signature, l_prev, l_cur, l_next,
+                     w_prev, w_cur, w_next, deep_parity)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (ref.id, ref.name, signature, *values),
+            )
+        else:
+            ref = lc.MarkerRef(int(row["id"]), str(row["name"]))
 
         self._cache[signature] = ref
         return ref
@@ -419,6 +449,163 @@ class MarkerStore:
             sorted_flag=sorted_flag,
             deep_mode=deep_mode,
             orders=orders,
+        )
+
+    def save_payloads(
+        self,
+        payloads: Iterable,
+        *,
+        archive: str,
+        order_index: int,
+        archive_hash: str = "",
+        run_id: int | None = None,
+        sorted_flag: bool = False,
+        deep_mode: int = 0,
+        orders: int = 0,
+        bulk: bool = True,
+    ) -> int:
+        """Insert a whole package of matrices in one transaction.
+
+        Each payload carries marker keys instead of database ids, so the writer
+        resolves them once, inserts every matrix of the order and commits a
+        single time.  With ``bulk`` the marker indexes are dropped for the load
+        and recreated afterwards.
+        """
+        payloads = list(payloads)
+        if not payloads:
+            return 0
+        sorted_value = int(bool(sorted_flag))
+        with self._lock:
+            if bulk:
+                self._drop_bulk_indexes()
+            try:
+                next_id = [
+                    int(
+                        self._conn.execute(
+                            "SELECT COALESCE(MAX(id), 0) + 1 FROM markers"
+                        ).fetchone()[0]
+                    )
+                ]
+                resolved = []
+                for payload in payloads:
+                    rows = []
+                    for occ in payload.occurrences:
+                        key, track, zone_pos, pair_role, deep, deep_parity, step_len, freq_class = occ
+                        ref = self._resolve_locked(key, next_id=next_id)
+                        rows.append(
+                            (
+                                ref.id,
+                                int(track),
+                                int(zone_pos),
+                                int(pair_role),
+                                int(deep),
+                                int(deep_parity),
+                                int(step_len),
+                                str(freq_class),
+                            )
+                        )
+                    resolved.append(rows)
+
+                matrix_ids = []
+                for payload in payloads:
+                    row = self._conn.execute(
+                        """
+                        INSERT INTO matrices
+                            (run_id, archive, archive_hash, order_index,
+                             hist_back, matrix_size, max_nums, orders, sorted,
+                             deep_mode, win_track)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(archive, archive_hash, order_index, hist_back,
+                                    matrix_size, max_nums, sorted, deep_mode)
+                        DO UPDATE SET win_track = excluded.win_track,
+                                      run_id = excluded.run_id,
+                                      orders = excluded.orders
+                        RETURNING id
+                        """,
+                        (
+                            None if run_id is None else int(run_id),
+                            archive,
+                            archive_hash,
+                            int(order_index),
+                            int(payload.hist_back),
+                            int(payload.matrix_size),
+                            int(payload.max_nums),
+                            int(orders),
+                            sorted_value,
+                            int(deep_mode),
+                            None
+                            if payload.win_track is None
+                            else int(payload.win_track),
+                        ),
+                    ).fetchone()
+                    matrix_ids.append(int(row["id"]))
+
+                self._conn.executemany(
+                    "DELETE FROM matrix_markers WHERE matrix_id = ?",
+                    [(matrix_id,) for matrix_id in matrix_ids],
+                )
+                self._conn.executemany(
+                    "DELETE FROM matrix_tracks WHERE matrix_id = ?",
+                    [(matrix_id,) for matrix_id in matrix_ids],
+                )
+                self._conn.executemany(
+                    """
+                    INSERT INTO matrix_markers
+                        (matrix_id, marker_id, track, zone_pos, pair_role, deep,
+                         deep_parity, step_len, freq_class)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (matrix_id, *values)
+                        for matrix_id, rows in zip(matrix_ids, resolved, strict=True)
+                        for values in rows
+                    ],
+                )
+                self._conn.executemany(
+                    """
+                    INSERT INTO matrix_tracks
+                        (matrix_id, track, chance, max_deep, is_winner,
+                         freq_class, repeated)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (matrix_id, *values)
+                        for matrix_id, payload in zip(matrix_ids, payloads, strict=True)
+                        for values in _normalize_track_stats(payload.track_stats)
+                    ],
+                )
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            finally:
+                if bulk:
+                    self._create_bulk_indexes()
+                    self._conn.commit()
+        return len(payloads)
+
+    def _drop_bulk_indexes(self) -> None:
+        """Drop the marker indexes before a bulk load."""
+        for name in BULK_INDEXES:
+            self._conn.execute(f"DROP INDEX IF EXISTS {name}")
+
+    def _create_bulk_indexes(self) -> None:
+        """Recreate the marker indexes after a bulk load."""
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_matrix_markers_marker"
+            " ON matrix_markers(marker_id)"
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_matrix_markers_matrix_track"
+            " ON matrix_markers(matrix_id, track)"
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_matrix_markers_deep"
+            " ON matrix_markers(deep)"
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_matrix_markers_parity"
+            " ON matrix_markers(deep_parity)"
         )
 
     def start_run(
