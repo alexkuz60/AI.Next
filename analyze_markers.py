@@ -55,6 +55,12 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="прочитать матрицы вперёд: hit-rate top-k и отрыв лидера",
     )
+    parser.add_argument(
+        "--surrogates",
+        type=int,
+        default=0,
+        help="число суррогатных прогонов для нулевой картины",
+    )
     return parser.parse_args()
 
 
@@ -604,6 +610,36 @@ def main() -> None:
         table = fw.forward_table(data=data, matrices=matrices, top_k=config.HOMO_TOP_K)
         print(f"\n== Чтение вперёд: матриц {len(table)} ==")
         print(fw.summarize(table).to_string(index=False))
+
+    if args.surrogates > 0:
+        import clusters as cl
+        import forward as fw
+        import libdatas as ld
+        import surrogates as sg
+
+        data = ld._load_csv_as_array(str(config.DEFAULT_CSV))
+        with MarkerStore(args.db) as surrogate_store:
+            matrices = surrogate_store.matrices_frame()
+            families = cl.marker_families(surrogate_store)
+        matrices = matrices[matrices["matrix_size"] == config.PACK_MATRIX_SIZE]
+        top_map = sg.top_sets(matrices, data, top_k=config.HOMO_TOP_K)
+        null = sg.null_picture(
+            matrices,
+            df,
+            families,
+            data,
+            top_map,
+            runs=args.surrogates,
+            seed=0,
+        )
+        real = fw.forward_table(matrices=matrices, data=data, top_k=config.HOMO_TOP_K)
+        real_clusters = cl.detect_clusters(df, families)
+        print(f"\n== Суррогаты: {args.surrogates} прогонов ==")
+        print(sg.envelope(null).to_string(index=False))
+        print(
+            f"Реальные: кластеров {len(real_clusters)}, "
+            f"hit-rate {round(100.0 * real['hit_top_k'].mean(), 2)} %"
+        )
 
 
 if __name__ == "__main__":
