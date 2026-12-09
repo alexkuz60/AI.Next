@@ -50,6 +50,11 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="найти кластеры благоприятности и сохранить их в базу",
     )
+    parser.add_argument(
+        "--forward",
+        action="store_true",
+        help="прочитать матрицы вперёд: hit-rate top-k и отрыв лидера",
+    )
     return parser.parse_args()
 
 
@@ -587,6 +592,18 @@ def main() -> None:
             print(found.head(args.top).to_string(index=False))
             print("\n== Семьи ==")
             print(cl.family_summary(found).head(args.top).to_string(index=False))
+
+    if args.forward:
+        import forward as fw
+        import libdatas as ld
+
+        data = ld._load_csv_as_array(str(config.DEFAULT_CSV))
+        with MarkerStore(args.db) as forward_store:
+            matrices = forward_store.matrices_frame()
+        matrices = matrices[matrices["matrix_size"] == config.PACK_MATRIX_SIZE]
+        table = fw.forward_table(data=data, matrices=matrices, top_k=config.HOMO_TOP_K)
+        print(f"\n== Чтение вперёд: матриц {len(table)} ==")
+        print(fw.summarize(table).to_string(index=False))
 
 
 if __name__ == "__main__":

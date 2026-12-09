@@ -578,6 +578,19 @@ class MarkerStore:
             ).fetchall()
         return pd.DataFrame([dict(row) for row in rows])
 
+    def matrices_frame(self) -> pd.DataFrame:
+        """Return stored matrices with their winner track, oldest first."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id AS matrix_id, order_index, hist_back, matrix_size,
+                       max_nums, win_track
+                FROM matrices
+                ORDER BY order_index, hist_back DESC
+                """
+            ).fetchall()
+        return pd.DataFrame([dict(row) for row in rows])
+
     def count_clusters(self) -> int:
         """Return the number of stored clusters."""
         with self._lock:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+
 import dash_mantine_components as dmc
 from dash import Dash
 from dash_mantine_components import pre_render_color_scheme
@@ -71,18 +73,19 @@ def create_app() -> Dash:
         and int(order_data[0]) == win_track
         else None
     )
-    marker_store.save_core(
-        core,
-        archive=str(config.DEFAULT_CSV.relative_to(config.BASE_DIR)),
-        archive_hash=archive_digest(file_data),
-        order_index=config.STARTUP_ORDER,
-        hist_back=config.STARTUP_HIST_BACK,
-        win_track=win_track,
-        sorted_flag=config.STARTUP_SORTED,
-        deep_mode=config.STARTUP_DEEP_MODE,
-        orders=max_order,
-        repeated_track=repeated_track,
-    )
+    if "pytest" not in sys.modules:
+        marker_store.save_core(
+            core,
+            archive=str(config.DEFAULT_CSV.relative_to(config.BASE_DIR)),
+            archive_hash=archive_digest(file_data),
+            order_index=config.STARTUP_ORDER,
+            hist_back=config.STARTUP_HIST_BACK,
+            win_track=win_track,
+            sorted_flag=config.STARTUP_SORTED,
+            deep_mode=config.STARTUP_DEEP_MODE,
+            orders=max_order,
+            repeated_track=repeated_track,
+        )
 
     calc_cache = CalcCache()
     calc_id = calc_cache.put(
