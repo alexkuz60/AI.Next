@@ -232,6 +232,8 @@ def historyContent(
     freq_df: pd.DataFrame | None = None,
     combo_df: pd.DataFrame | None = None,
     deep_df: pd.DataFrame | None = None,
+    clusters_df: pd.DataFrame | None = None,
+    forward_df: pd.DataFrame | None = None,
     runs_df: pd.DataFrame | None = None,
 ) -> list:
     """Build the history tab body: KPIs, charts, marker and check tables."""
@@ -284,6 +286,8 @@ def historyContent(
         ("Победители по признаку частотности", freq_df),
         ("Комбинации частотностей по ордерам", combo_df),
         ("Глубины события лучшего маркера", deep_df),
+        ("Кластеры благоприятности", clusters_df),
+        ("Чтение вперёд: hit-rate и отрыв", forward_df),
         ("Прогоны и время", runs_df),
     ):
         if table is None or table.empty:

@@ -979,6 +979,23 @@ def handle_close_3d(_n_clicks: int | None) -> bool:
     return False
 
 
+def _forward_summary(marker_store: MarkerStore) -> pd.DataFrame:
+    """Hit-rate and leader gap per order, read forward from the stored matrices."""
+    try:
+        import forward as fw
+        import libdatas as ld
+
+        matrices = marker_store.matrices_frame()
+        matrices = matrices[matrices["matrix_size"] == config.PACK_MATRIX_SIZE]
+        if matrices.empty:
+            return pd.DataFrame()
+        data = ld._load_csv_as_array(str(config.DEFAULT_CSV))
+        table = fw.forward_table(matrices=matrices, data=data, top_k=config.HOMO_TOP_K)
+        return fw.summarize(table)
+    except Exception:
+        return pd.DataFrame()
+
+
 def handle_history(
     marker_store: MarkerStore | None,
     order_value: str | None,
@@ -1041,6 +1058,10 @@ def handle_history(
     display = table.head(40)[columns] if not table.empty else pd.DataFrame(columns=columns)
     freq_df = am.freq_table(df, 1) if not df.empty else pd.DataFrame()
     combo_df = am.freq_combo_table(df) if not df.empty else pd.DataFrame()
+    clusters_df = marker_store.clusters_table(200)
+    if not clusters_df.empty and order_value not in (None, "all"):
+        clusters_df = clusters_df[clusters_df["order_num"] == int(order_value)]
+    forward_df = _forward_summary(marker_store)
     children = historyContent(
         summary,
         display,
@@ -1049,6 +1070,8 @@ def handle_history(
         freq_df=freq_df,
         combo_df=combo_df,
         deep_df=deep_df,
+        clusters_df=clusters_df,
+        forward_df=forward_df,
         runs_df=marker_store.runs_table(20),
     )
     if cache is not None:
