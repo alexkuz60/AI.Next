@@ -61,6 +61,11 @@ def _parse_args() -> argparse.Namespace:
         default=0,
         help="число суррогатных прогонов для нулевой картины",
     )
+    parser.add_argument(
+        "--segments",
+        action="store_true",
+        help="разбить матрицы на сегменты по потоку ключей",
+    )
     return parser.parse_args()
 
 
@@ -640,6 +645,19 @@ def main() -> None:
             f"Реальные: кластеров {len(real_clusters)}, "
             f"hit-rate {round(100.0 * real['hit_top_k'].mean(), 2)} %"
         )
+
+    if args.segments:
+        import clusters as cl
+        import segments as sg
+
+        with MarkerStore(args.db) as segment_store:
+            classes = cl.marker_classes(segment_store)
+        found = sg.detect_segments(df, classes)
+        print(f"\n== Сегменты: {len(found)} ==")
+        if found.empty:
+            print("Сегментов нет")
+        else:
+            print(found.drop(columns=["signature"]).to_string(index=False))
 
 
 if __name__ == "__main__":

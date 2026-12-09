@@ -60,6 +60,29 @@ def marker_families(store) -> pd.DataFrame:
     return pd.DataFrame.from_records(records, columns=["marker_id", "family_key"])
 
 
+def marker_classes(store) -> pd.DataFrame:
+    """Map every stored marker to its six amplitude classes."""
+    with store._lock:
+        rows = store._conn.execute(
+            "SELECT id, l_prev, l_cur, l_next, w_prev, w_cur, w_next FROM markers"
+        ).fetchall()
+    records = []
+    for row in rows:
+        classes = tuple(
+            lc.AMPLITUDE_CLASSES[abs(int(value))]
+            for value in (
+                row["l_prev"],
+                row["l_cur"],
+                row["l_next"],
+                row["w_prev"],
+                row["w_cur"],
+                row["w_next"],
+            )
+        )
+        records.append({"marker_id": int(row["id"]), "classes": classes})
+    return pd.DataFrame.from_records(records, columns=["marker_id", "classes"])
+
+
 def _per_matrix(occurrences: pd.DataFrame) -> pd.DataFrame:
     """Collapse occurrences to one row per matrix and family."""
     return (
