@@ -173,3 +173,25 @@ def test_zone_marker_labels_ignore_pair_partner() -> None:
         lc.MarkerOccurrence(0, 0, 2, None, "M7", matrix, pair_role=1),
     ]
     assert lc.zone_marker_labels(occurrences, 0, 1) == ["M3"]
+
+
+def test_complex_fft_recovers_sine_frequency() -> None:
+    x = np.arange(64)
+    sine = np.sin(2 * np.pi * 4 * x / 64)
+    levels = np.column_stack([sine, sine])
+    result = lc.complex_fft(levels, detrend="none")
+    peak = int(np.argmax(result["amplitude"][:32, 0]))
+    assert peak == 4
+
+
+def test_complex_fft_detrend_removes_zero_harmonic() -> None:
+    x = np.arange(64)
+    levels = np.column_stack([3.0 * x + 10.0, 3.0 * x + 10.0])
+    result = lc.complex_fft(levels, detrend="linear")
+    assert result["amplitude"][0, 0] < 1e-9
+    assert result["amplitude"][0, 1] < 1e-9
+
+
+def test_complex_fft_rejects_unknown_detrend() -> None:
+    with pytest.raises(ValueError):
+        lc.complex_fft(np.zeros((4, 2)), detrend="cubic")

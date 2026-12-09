@@ -194,6 +194,42 @@ def track_charge(
     return [float(value) / speed for value in chances]
 
 
+def complex_fft(
+    levels: np.ndarray,
+    detrend: str = "linear",
+) -> dict[str, np.ndarray]:
+    """Complex FFT of every depth column with the trend removed.
+
+    ``detrend="linear"`` subtracts a least-squares line, ``"mean"`` subtracts
+    the column mean, ``"none"`` keeps the series.  Amplitude and phase are
+    returned separately so the phase picture is not mixed with the magnitude
+    normalisation used by the wave plot.
+    """
+    values = np.asarray(levels, dtype=float)
+    if values.ndim != 2:
+        raise ValueError("Ожидается матрица уровней (x, deep)")
+    rows = values.shape[0]
+    if detrend == "linear" and rows > 1:
+        x = np.arange(rows, dtype=float)
+        x_centered = x - x.mean()
+        denom = float((x_centered**2).sum())
+        slope = (x_centered[:, None] * (values - values.mean(axis=0))).sum(axis=0) / denom
+        trend = values.mean(axis=0) + slope * x_centered[:, None]
+        values = values - trend
+    elif detrend == "mean":
+        values = values - values.mean(axis=0, keepdims=True)
+    elif detrend not in ("none", "linear"):
+        raise ValueError(f"Неизвестный детренд: {detrend}")
+
+    spectrum = np.fft.fft(values, axis=0)
+    return {
+        "amplitude": np.abs(spectrum),
+        "phase": np.angle(spectrum),
+        "real": spectrum.real,
+        "imag": spectrum.imag,
+    }
+
+
 def winner_range(
     order_index: int,
     max_nums: int,

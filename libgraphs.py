@@ -284,6 +284,52 @@ def wave_traces(
     ]
 
 
+def phase_traces(
+    phase: NDArray[np.floating],
+    amplitude: NDArray[np.floating],
+    deep: int,
+) -> list:
+    """Phase and amplitude of one depth column, without any layout."""
+    x_vals = np.arange(phase.shape[0])
+    return [
+        go.Scatter(
+            x=x_vals,
+            y=phase[:, deep],
+            mode="lines",
+            name="фаза",
+            uid="phase-angle",
+            line=dict(color="rgba(0,128,255,0.9)"),
+        ),
+        go.Scatter(
+            x=x_vals,
+            y=amplitude[:, deep],
+            mode="lines",
+            name="амплитуда",
+            uid="phase-amplitude",
+            yaxis="y2",
+            line=dict(color="rgba(255,0,127,0.9)", dash="dot"),
+        ),
+    ]
+
+
+def drawPhase(
+    phase: NDArray[np.floating],
+    amplitude: NDArray[np.floating],
+    deep: int,
+) -> go.Figure:
+    """Фазовая картина и амплитуда выбранной глубины после детренда."""
+    return go.Figure(
+        data=phase_traces(phase, amplitude, deep),
+        layout=go.Layout(
+            title=f"Фаза и амплитуда, глубина {deep}",
+            xaxis=dict(title="x"),
+            yaxis=dict(title="фаза, рад"),
+            yaxis2=dict(title="амплитуда", overlaying="y", side="right"),
+            margin=dict(l=40, r=40, t=40, b=30),
+        ),
+    )
+
+
 def drawDeepLevelWaves(
     w1: NDArray[np.int_],
     w2: NDArray[np.int_],
