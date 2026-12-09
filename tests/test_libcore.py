@@ -159,6 +159,13 @@ def test_marker_key_from_matrix_matches_key() -> None:
     )
 
 
+def test_track_charge_divides_by_accumulation_speed() -> None:
+    charge = lc.track_charge([0.5, 0.5], track_len=10, matrix_size=240)
+    assert charge == [12.0, 12.0]
+    assert lc.track_charge([0.5], track_len=0, matrix_size=240) == [0.0]
+    assert lc.track_charge([0.5], track_len=10, matrix_size=0) == [0.0]
+
+
 def test_zone_marker_labels_ignore_pair_partner() -> None:
     matrix = ((1, 2, 3), (4, 5, 6))
     occurrences = [

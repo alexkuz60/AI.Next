@@ -175,6 +175,25 @@ def gap_freq_class(gap: int) -> str:
     return "very_rare"
 
 
+def track_charge(
+    chances: Sequence[float],
+    track_len: int,
+    matrix_size: int,
+) -> list[float]:
+    """Charge of every track: its chance divided by its own accumulation speed.
+
+    A track that appears ``track_len`` times in a window of ``matrix_size``
+    rows accumulates at ``track_len / matrix_size`` per row, so a chance built
+    from equal cells is divided by that speed to compare tracks fairly.
+    """
+    if matrix_size <= 0 or track_len <= 0:
+        return [0.0] * len(chances)
+    speed = float(track_len) / float(matrix_size)
+    if speed <= 0:
+        return [0.0] * len(chances)
+    return [float(value) / speed for value in chances]
+
+
 def winner_range(
     order_index: int,
     max_nums: int,

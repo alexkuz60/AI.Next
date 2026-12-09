@@ -556,6 +556,46 @@ def homoPrognosis(
     return (weights / total).tolist()
 
 
+def local_maxima(
+    sum_tracks: np.ndarray,
+    parity: int = 0,
+    count: int = 11,
+) -> list[tuple[int, int]]:
+    """Last bumps of the depth distribution of one parity.
+
+    At every row ``x`` the tracks of the given parity form a histogram over
+    their cumulative count (the depth).  A cell ``(x, deep)`` is a bump when
+    its bin is strictly above both neighbouring bins.  The result keeps the
+    last ``count`` bumps by ``x``.
+    """
+    rows, tracks = sum_tracks.shape
+    selected = [track for track in range(tracks) if track % 2 == int(parity) % 2]
+    cells: list[tuple[int, int]] = []
+    for x in range(rows):
+        values = sum_tracks[x]
+        histogram: dict[int, int] = {}
+        for track in selected:
+            deep = int(values[track])
+            histogram[deep] = histogram.get(deep, 0) + 1
+        deeps = sorted(histogram)
+        for index, deep in enumerate(deeps):
+            left = histogram[deeps[index - 1]] if index > 0 else -1
+            right = histogram[deeps[index + 1]] if index + 1 < len(deeps) else -1
+            if histogram[deep] > left and histogram[deep] > right:
+                cells.append((x, deep))
+    cells.sort(key=lambda cell: cell[0], reverse=True)
+    return cells[: max(0, int(count))]
+
+
+def homo_chances(
+    sum_tracks: np.ndarray,
+    parity: int = 0,
+    count: int = 11,
+) -> list[float]:
+    """Chances of the last local maxima of one parity, normalised to one."""
+    return homoPrognosis(sum_tracks, local_maxima(sum_tracks, parity, count))
+
+
 # ── Inverse matrix ───────────────────────────────────────────────────────────
 
 def calcInverseMatrix(

@@ -220,6 +220,32 @@ def test_step_lengths_forward_and_last_repeat() -> None:
     assert ld.step_lengths(np.array([])) == []
 
 
+def test_local_maxima_pick_last_bumps() -> None:
+    sum_tracks = np.array(
+        [
+            [0, 0, 0, 0],
+            [1, 1, 1, 2],
+            [1, 1, 1, 3],
+        ]
+    )
+    assert ld.local_maxima(sum_tracks, parity=0, count=11) == [(2, 1), (1, 1), (0, 0)]
+    assert ld.local_maxima(sum_tracks, parity=0, count=2) == [(2, 1), (1, 1)]
+
+
+def test_homo_chances_sum_to_one() -> None:
+    sum_tracks = np.array(
+        [
+            [0, 0, 0, 0],
+            [1, 1, 1, 2],
+            [1, 1, 1, 3],
+        ]
+    )
+    chances = ld.homo_chances(sum_tracks, parity=0, count=2)
+    assert len(chances) == 4
+    assert abs(sum(chances) - 1.0) < 1e-12
+    assert chances[3] == 0.0
+
+
 def test_match_prognosis_marks_every_zone() -> None:
     levels = np.array(
         [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [1, 1, 1, 1]]

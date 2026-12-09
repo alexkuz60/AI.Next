@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
+import config
 import libcore as lc
 import libdatas as ld
 import libgraphs as lg
@@ -31,6 +32,7 @@ class CoreResult:
     diff_waves: np.ndarray
     levels_fft: dict[int, dict[str, np.ndarray]]
     chances: list[float]
+    homo_chances: list[float]
     mr_table: pd.DataFrame
     marker_occurrences: list[lc.MarkerOccurrence]
     matrix_h: np.ndarray
@@ -92,6 +94,9 @@ def compute_core(
         diff_waves=diff_waves,
         levels_fft=levels_fft,
         chances=prognosis.chances,
+        homo_chances=ld.homo_chances(
+            sum_tracks, deep_mode % 2, config.HOMO_MAXIMA
+        ),
         mr_table=prognosis.mr_table,
         marker_occurrences=prognosis.occurrences,
         matrix_h=matrix_h,
