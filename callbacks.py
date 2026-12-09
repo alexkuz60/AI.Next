@@ -9,6 +9,7 @@ from handlers import (
     _view_revision,
     handle_3d,
     handle_chances,
+    handle_chances_gate,
     handle_clear_db,
     handle_click,
     handle_close_3d,
@@ -34,6 +35,7 @@ __all__ = [
     "_view_revision",
     "handle_3d",
     "handle_chances",
+    "handle_chances_gate",
     "handle_clear_db",
     "handle_click",
     "handle_close_3d",
@@ -66,6 +68,93 @@ def register_callbacks(
         "function(v){ return Math.max(240, (v && v.h ? v.h : 900) - 160); }",
         Output("id-slider-balance", "verticalHeight"),
         Input("id-viewport", "data"),
+    )
+
+    app.clientside_callback(
+        """
+        function(rdM, rdP, rdC, figM, figP, figC) {
+            let stored = {};
+            try {
+                stored = JSON.parse(window.localStorage.getItem("ai.next.layers") || "{}");
+            } catch (e) {
+                stored = {};
+            }
+            const pairs = [
+                ["matrix", rdM, figM],
+                ["prognosis", rdP, figP],
+                ["chances", rdC, figC],
+            ];
+            let changed = false;
+            for (const [key, rd, fig] of pairs) {
+                if (!rd || !fig || !rd[0] || rd[0].visible === undefined) continue;
+                const idx = rd[1];
+                const vis = rd[0].visible;
+                const map = Object.assign({}, stored[key] || {});
+                idx.forEach(function(i, k) {
+                    const tr = fig.data[i];
+                    if (!tr) return;
+                    const name = tr.uid || tr.name || String(i);
+                    const value = Array.isArray(vis) ? vis[k] : vis;
+                    if (map[name] !== value) { map[name] = value; changed = true; }
+                });
+                stored[key] = map;
+            }
+            if (changed) {
+                window.localStorage.setItem("ai.next.layers", JSON.stringify(stored));
+            }
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output("id-layer-save", "children"),
+        Input("id-matrix", "restyleData"),
+        Input("id-prognosis", "restyleData"),
+        Input("id-chances", "restyleData"),
+        State("id-matrix", "figure"),
+        State("id-prognosis", "figure"),
+        State("id-chances", "figure"),
+    )
+
+    app.clientside_callback(
+        """
+        function(figM, figP, figC) {
+            let stored = {};
+            try {
+                stored = JSON.parse(window.localStorage.getItem("ai.next.layers") || "{}");
+            } catch (e) {
+                return window.dash_clientside.no_update;
+            }
+            const specs = [
+                ["matrix", "id-matrix", figM],
+                ["prognosis", "id-prognosis", figP],
+                ["chances", "id-chances", figC],
+            ];
+            for (const [key, gid, fig] of specs) {
+                const map = stored[key];
+                if (!fig || !map) continue;
+                const idx = [];
+                const vis = [];
+                fig.data.forEach(function(tr, i) {
+                    const name = tr.uid || tr.name || String(i);
+                    if (map[name] !== undefined && tr.visible !== map[name]) {
+                        idx.push(i);
+                        vis.push(map[name]);
+                    }
+                });
+                if (!idx.length) continue;
+                setTimeout(function() {
+                    const gd = document.querySelector("#" + gid + " .js-plotly-plot");
+                    if (gd && window.Plotly) {
+                        window.Plotly.restyle(gd, {visible: vis}, idx);
+                    }
+                }, 0);
+            }
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output("id-layer-apply", "children"),
+        Input("id-matrix", "figure"),
+        Input("id-prognosis", "figure"),
+        Input("id-chances", "figure"),
     )
 
     @app.callback(
@@ -183,17 +272,21 @@ def register_callbacks(
         Output("id-chances", "figure", allow_duplicate=True),
         Input("id-chances-methods", "value"),
         Input("id-chances-all-orders", "checked"),
+        Input("id-chances-bands", "checked"),
+        Input("id-chances-gate-store", "data"),
         Input("id-cell-store", "data"),
         Input("id-order-select", "value"),
         State("id-calc-store", "data"),
         State("id-file-props-store", "data"),
         State("id-hist-back", "value"),
         State("id-matrix-size", "value"),
-        prevent_initial_call=True,
+        prevent_initial_call="initial_duplicate",
     )
     def update_chances(
         methods,
         all_orders,
+        show_bands,
+        gate_state,
         cells,
         sel_order,
         calc_store,
@@ -201,6 +294,7 @@ def register_callbacks(
         hist_back,
         m_size,
     ):
+        gate_state = gate_state or {}
         return handle_chances(
             methods,
             all_orders,
@@ -213,7 +307,19 @@ def register_callbacks(
             calc_cache,
             store,
             chances_cache,
+            gate=gate_state.get("gate"),
+            dim_below=bool(gate_state.get("dim")),
+            show_bands=show_bands is not False,
         )
+
+    @app.callback(
+        Output("id-chances-gate-store", "data"),
+        Input("id-chances", "clickData"),
+        State("id-chances-gate-store", "data"),
+        prevent_initial_call=True,
+    )
+    def chances_gate(click_data, current):
+        return handle_chances_gate(click_data, current)
 
     @app.callback(
         Output("id-prognosis", "figure"),

@@ -58,8 +58,8 @@ def test_chances_figure_follows_winner(csv_4x20: np.ndarray) -> None:
     fig0 = pipeline.build_chances_figure(core, 3, [7])
     fig1 = pipeline.build_chances_figure(core, 9, [7])
     assert fig0.to_json() != fig1.to_json()
-    assert [shape.y0 for shape in fig0.layout.shapes] == [7, 3]
-    assert [shape.y0 for shape in fig1.layout.shapes] == [7, 9]
+    assert [shape.y0 for shape in fig0.layout.shapes] == [6.5, 2.5]
+    assert [shape.y0 for shape in fig1.layout.shapes] == [6.5, 8.5]
 
 
 def test_chances_for_methods_sums(csv_4x20: np.ndarray) -> None:
@@ -104,10 +104,10 @@ def test_chances_lines_match_archive_top_row(csv_4x20: np.ndarray) -> None:
             False, False, 0, props, store, cache,
         )
         shapes = recalc[1].layout.shapes
-        assert shapes[-1].line.color == "white"
-        assert shapes[-1].y0 == top_row[order]
+        assert shapes[-1].fillcolor == "rgba(255,255,255,0.22)"
+        assert shapes[-1].y0 == top_row[order] - 0.5
         others = [top_row[o] for o in range(4) if o != order]
-        assert [shape.y0 for shape in shapes[:-1]] == others
+        assert [shape.y0 for shape in shapes[:-1]] == [value - 0.5 for value in others]
 
 
 def test_compute_prognosis_series_gap_and_class() -> None:

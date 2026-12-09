@@ -397,6 +397,9 @@ def handle_chances(
     calc_cache: CalcCache,
     store: FileStore,
     chances_cache: ChancesCache | None = None,
+    gate: float | None = None,
+    dim_below: bool = False,
+    show_bands: bool = True,
 ) -> object:
     """Rebuild the chances figure for the selected methods and order scope."""
     if not calc_store or not file_props:
@@ -434,7 +437,42 @@ def handle_chances(
         bool(file_props.get("sorted", False)),
         chances_cache,
     )
-    return pipeline.build_chances_figure(core, win_track, other_win_tracks, chances)
+    return pipeline.build_chances_figure(
+        core,
+        win_track,
+        other_win_tracks,
+        chances,
+        gate=gate,
+        dim_below=dim_below,
+        show_bands=show_bands,
+    )
+
+
+def handle_chances_gate(
+    click_data: dict | None,
+    current: dict | None,
+    tolerance: float = 0.5,
+) -> dict:
+    """Set or clear the chances gate from a click in the plot area.
+
+    The clicked x becomes the gate; a second click within ``tolerance``
+    percentage points of the gate clears it and removes the dimming.
+    """
+    if not click_data:
+        return no_update
+    points = click_data.get("points") or []
+    if not points:
+        return no_update
+    try:
+        value = float(points[0].get("x"))
+    except (TypeError, ValueError):
+        return no_update
+
+    state = current or {}
+    gate = state.get("gate")
+    if gate is not None and abs(value - float(gate)) <= tolerance:
+        return {"gate": None, "dim": False}
+    return {"gate": value, "dim": True}
 
 
 def sync_chance_methods(

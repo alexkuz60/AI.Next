@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 import dash_mantine_components as dmc
 import pandas as pd
-from dash import dcc
+from dash import dcc, html
 from dash_iconify import DashIconify
 
 import libdatas as ld
@@ -502,6 +502,9 @@ def build_layout(
             dcc.Store(id="id-calc-store", data=calc_store),
             dcc.Store(id="id-cell-store", data={}),
             dcc.Store(id="id-matrix-click-store"),
+            dcc.Store(id="id-chances-gate-store", data={"gate": None, "dim": False}),
+            html.Div(id="id-layer-apply", style={"display": "none"}),
+            html.Div(id="id-layer-save", style={"display": "none"}),
             dcc.Store(id="id-viewport", data={"h": 900}),
             dmc.Grid(
                 [
@@ -745,6 +748,16 @@ def build_layout(
                                                             label="All orders",
                                                             size="xs",
                                                             checked=False,
+                                                            persistence=True,
+                                                            persistence_type="local",
+                                                        ),
+                                                        dmc.Switch(
+                                                            id="id-chances-bands",
+                                                            label="Полосы",
+                                                            size="xs",
+                                                            checked=True,
+                                                            persistence=True,
+                                                            persistence_type="local",
                                                         ),
                                                     ],
                                                     justify="space-between",
@@ -759,6 +772,8 @@ def build_layout(
                                                     w="100%",
                                                     clearable=False,
                                                     hidePickedOptions=True,
+                                                    persistence=True,
+                                                    persistence_type="local",
                                                     comboboxProps={"withinPortal": False},
                                                 ),
                                                 dcc.Loading(

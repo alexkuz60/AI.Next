@@ -286,6 +286,9 @@ def build_chances_figure(
     win_track: int | None = None,
     other_win_tracks: Sequence[int] = (),
     chances: Sequence[float] | None = None,
+    gate: float | None = None,
+    dim_below: bool = False,
+    show_bands: bool = True,
 ) -> object:
     """Build the prognosis bar figure for a computed core."""
     return lg.drawChancesBar(
@@ -293,6 +296,9 @@ def build_chances_figure(
         core.max_nums,
         win_track,
         other_win_tracks,
+        gate=gate,
+        dim_below=dim_below,
+        show_bands=show_bands,
     )
 
 

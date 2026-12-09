@@ -84,18 +84,37 @@ def test_draw_chances_bar() -> None:
     assert list(fig.data[0].y) == [1, 2, 3]
     shapes = fig.layout.shapes
     assert len(shapes) == 1
-    assert shapes[0].line.color == "white"
-    assert shapes[0].y0 == 1
+    assert shapes[0].fillcolor == "rgba(255,255,255,0.22)"
+    assert shapes[0].y0 == 0.5
+    assert shapes[0].y1 == 1.5
 
 
 def test_draw_chances_bar_other_winners() -> None:
     fig = lg.drawChancesBar([1, 2, 3], 3, 1, [2, 3])
     shapes = fig.layout.shapes
     assert len(shapes) == 3
-    assert [shape.y0 for shape in shapes] == [2, 3, 1]
+    assert [shape.y0 for shape in shapes] == [1.5, 2.5, 0.5]
+    assert shapes[0].fillcolor == "rgba(255,214,102,0.18)"
+    assert shapes[1].fillcolor == "rgba(255,214,102,0.18)"
+    assert shapes[2].fillcolor == "rgba(255,255,255,0.22)"
+
+
+def test_draw_chances_bar_bands_off_uses_lines() -> None:
+    fig = lg.drawChancesBar([1, 2, 3], 3, 1, [2, 3], show_bands=False)
+    shapes = fig.layout.shapes
+    assert len(shapes) == 3
     assert shapes[0].line.color == "rgba(255,214,102,0.5)"
-    assert shapes[1].line.color == "rgba(255,214,102,0.5)"
     assert shapes[2].line.color == "white"
+
+
+def test_draw_chances_bar_gate_dims_below() -> None:
+    fig = lg.drawChancesBar([10, 20, 30], 3, gate=40.0, dim_below=True)
+    colors = fig.data[0].marker.color
+    assert colors[0] == "rgba(120,120,120,0.35)"
+    assert colors[1] == "rgba(120,120,120,0.35)"
+    assert colors[2] == "#636EFA"
+    gate_shapes = [shape for shape in fig.layout.shapes if shape.x0 == 40.0]
+    assert gate_shapes and gate_shapes[0].line.dash == "dash"
 
 
 def test_draw_chances_bar_without_winner() -> None:

@@ -382,36 +382,80 @@ def drawChancesBar(
     max_num: int,
     win_track: int | None = None,
     other_win_tracks: Sequence[int] = (),
+    gate: float | None = None,
+    dim_below: bool = False,
+    show_bands: bool = True,
 ) -> go.Figure:
     """Горизонтальная гистограмма вероятностей треков.
 
     ``win_track`` (номер трека, 1-based) рисуется белой линией, победители остальных
-    ордеров — приглушёнными жёлтыми линиями.
+    ордеров — приглушёнными жёлтыми линиями.  ``gate`` рисует вертикальную линию
+    гейта, ``dim_below`` затемняет столбцы ниже неё.  ``show_bands`` включает
+    горизонтальные полосы выбранных чисел.
     """
     prognosis = lc.chancesToPercentes(chances)
     nums = list(range(1, max_num + 1))
     fig = go.Figure(layout_template="plotly_dark")
 
-    for track in other_win_tracks:
-        fig.add_hline(
-            y=int(track),
-            line_color="rgba(255,214,102,0.5)",
-            line_width=1,
-            line_dash="dot",
-            layer="above",
-        )
+    selected = [int(track) for track in other_win_tracks]
     if win_track is not None:
-        fig.add_hline(
-            y=int(win_track),
-            line_color="white",
-            line_width=2,
+        selected.append(int(win_track))
+
+    if show_bands:
+        for track in other_win_tracks:
+            fig.add_hrect(
+                y0=int(track) - 0.5,
+                y1=int(track) + 0.5,
+                fillcolor="rgba(255,214,102,0.18)",
+                line_width=0,
+                layer="below",
+            )
+        if win_track is not None:
+            fig.add_hrect(
+                y0=int(win_track) - 0.5,
+                y1=int(win_track) + 0.5,
+                fillcolor="rgba(255,255,255,0.22)",
+                line_width=0,
+                layer="below",
+            )
+    else:
+        for track in other_win_tracks:
+            fig.add_hline(
+                y=int(track),
+                line_color="rgba(255,214,102,0.5)",
+                line_width=1,
+                line_dash="dot",
+                layer="above",
+            )
+        if win_track is not None:
+            fig.add_hline(
+                y=int(win_track),
+                line_color="white",
+                line_width=2,
+                layer="above",
+            )
+
+    if gate is not None:
+        fig.add_vline(
+            x=float(gate),
+            line_color="rgba(255,255,255,0.75)",
+            line_width=1,
+            line_dash="dash",
             layer="above",
         )
+
+    colors = None
+    if dim_below and gate is not None:
+        colors = [
+            "rgba(120,120,120,0.35)" if value < float(gate) else "#636EFA"
+            for value in prognosis
+        ]
 
     fig.add_bar(
         x=prognosis,
         y=nums,
         orientation="h",
+        marker=dict(color=colors) if colors is not None else None,
     )
 
     tickvals = list(range(max_num + 1))
@@ -419,6 +463,7 @@ def drawChancesBar(
         clickmode="event+select",
         hovermode="x unified",
         hoversort="value ascending",
+        uirevision="chances",
         height=max_num * 18 + 30,
         margin=dict(t=40, l=10, r=10, b=10),
         xaxis=dict(
@@ -673,6 +718,7 @@ def drawPrognosisChart(
         height=340,
         margin=dict(t=30, l=10, r=10, b=10),
         hovermode="x unified",
+        uirevision="prognosis",
         barmode="overlay",
         bargap=0.3,
         xaxis=xaxis,
@@ -849,6 +895,7 @@ def matrix_traces(
             showlegend=True,
             name="Leaps map",
             uid="leaps",
+            visible="legendonly",
         )
     )
     return traces
@@ -869,6 +916,7 @@ def drawMatrix(
         template="plotly_dark",
         clickmode="event+select",
         hovermode="closest",
+        uirevision="matrix",
         margin=dict(t=20, l=20, r=20, b=20),
         legend=dict(
             yanchor="bottom",

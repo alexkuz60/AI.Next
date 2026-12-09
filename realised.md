@@ -13,6 +13,55 @@
 
 ---
 
+## 2026-12-09 — визуальный контроль: слои, память браузера, гейт шансов
+
+Рабочее дерево (коммит не создан).
+
+### Что сделано
+
+1. **Leap map по умолчанию выключен.** Трасса `leaps` в `matrix_traces`
+   получила `visible="legendonly"`.
+
+2. **Состояние слоёв в памяти браузера.** Два clientside-callback'а в
+   `callbacks.py`: сохранение из `restyleData` в `localStorage` под ключом
+   `ai.next.layers` и восстановление через `Plotly.restyle` после перерисовки.
+   `dcc.Store` и `set_props` в Dash 4.4.1 не подошли: Store не монтируется в
+   DOM, `set_props` не доходит.
+
+3. **График шансов.** `drawChancesBar` получил `gate`, `dim_below`,
+   `show_bands`: вертикальная пунктирная линия гейта, затемнение столбцов ниже
+   неё, горизонтальные полосы выбранных чисел вместо линий. `handle_chances`
+   и `build_chances_figure` пробрасывают эти параметры. `handle_chances_gate`
+   ставит гейт по клику и снимает его повторным кликом в пределах 0,5 п.п.
+   Мультиселект методов, чекбокс «All orders» и переключатель «Полосы» получили
+   `persistence=True, persistence_type="local"`. `update_chances` вызывается и
+   на начальной загрузке (`prevent_initial_call="initial_duplicate"`), поэтому
+   фигура сразу учитывает сохранённый переключатель полос.
+
+4. **Тесты.** `test_draw_chances_bar_bands_off_uses_lines`,
+   `test_draw_chances_bar_gate_dims_below`, `test_chances_gate_sets_and_clears`,
+   `test_chances_gate_ignores_empty_click`; обновлены проверки полос в
+   `test_libgraphs`, `test_pipeline`, `test_callbacks`, счётчик callback'ов в
+   `test_app` (19).
+
+### Проверка запуском
+
+`ruff check .` — чисто, `pytest` — 191 passed. В браузере (agent-browser,
+`127.0.0.1:8050`): `leaps` = `legendonly`; после `Plotly.restyle` в
+`localStorage` появилась запись `{"matrix":{"track":"legendonly"}}`, после
+перезагрузки слой остался скрытым; эмиссия `plotly_click` с `x=30` дала
+пунктирную линию гейта, повторный клик с `x=30.2` её снял; переключатель
+«Полосы» меняет `rect` на `line` и обратно, после перезагрузки фигура
+согласована с сохранённым значением.
+
+### Замечание
+
+Пустой мультиселект методов и пустые шансы при headless-загрузке
+воспроизводятся и на коммите `f6a695a` (проверено в отдельном worktree на
+порту 8051), то есть это не регрессия этих правок.
+
+---
+
 ## 2026-12-09 — этап 9: документация и память
 
 Рабочее дерево (коммит не создан).

@@ -53,7 +53,7 @@ def test_upload_and_recalc() -> None:
     assert len(recalc[4][1].children) == 12
     head = recalc[4][0].children.children
     assert [cell.children for cell in head][:2] == ["track", "max deep"]
-    assert recalc[1].layout.shapes[-1].line.color == "white"
+    assert recalc[1].layout.shapes[-1].fillcolor == "rgba(255,255,255,0.22)"
     assert [item["value"] for item in recalc[5]] == [str(i + 1) for i in range(12)]
     assert recalc[9] == {}
 
@@ -560,6 +560,29 @@ def test_recalc_sorted_toggle_uses_raw_archive(csv_4x20: np.ndarray) -> None:
 
     assert plain[0].to_json() != sorted_rows[0].to_json()
     assert np.array_equal(store.get(upload_id).data, csv_4x20)
+
+
+def test_chances_gate_sets_and_clears() -> None:
+    import handlers as hd
+
+    click = {"points": [{"x": 42.0, "y": 3}]}
+    assert hd.handle_chances_gate(click, None) == {"gate": 42.0, "dim": True}
+    assert hd.handle_chances_gate(click, {"gate": 42.0, "dim": True}) == {
+        "gate": None,
+        "dim": False,
+    }
+    assert hd.handle_chances_gate({"points": [{"x": 30.0}]}, {"gate": 42.0}) == {
+        "gate": 30.0,
+        "dim": True,
+    }
+
+
+def test_chances_gate_ignores_empty_click() -> None:
+    import handlers as hd
+
+    assert hd.handle_chances_gate(None, None) is no_update
+    assert hd.handle_chances_gate({"points": []}, None) is no_update
+    assert hd.handle_chances_gate({"points": [{"x": None}]}, None) is no_update
 
 
 def test_chances_all_orders_uses_per_order_cells(csv_4x20: np.ndarray) -> None:
