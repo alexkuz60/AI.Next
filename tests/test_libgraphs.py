@@ -210,6 +210,13 @@ def test_combined_subplot_syncs_hover_across_rows() -> None:
     assert fig.layout.spikedistance == -1
 
 
+def test_combined_subplot_zone_labels_use_marker_names() -> None:
+    fig = _combined_figure(zone_labels=["M4"])
+    texts = [annotation.text for annotation in fig.layout.annotations]
+    assert "#1:M4" in texts
+    assert "#1:x2" not in texts
+
+
 def test_section_layout_three_rows() -> None:
     sections = lg.DEFAULT_SECTIONS + (
         lg.SectionSpec("extra", "Extra", xaxis="x4", yaxis="y4"),

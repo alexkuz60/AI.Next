@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import sqlite3
+import sys
+
 import numpy as np
 import pandas as pd
 
@@ -16,15 +19,40 @@ from state import FileEntry, FileStore, HistoryCache
 
 def test_resolve_is_stable(tmp_path) -> None:
     store = MarkerStore(tmp_path / "markers.db")
-    matrix = np.array([[1, 2, 3], [4, 5, 6]])
-    first = store.resolve(matrix)
-    second = store.resolve(matrix.copy())
-    other = store.resolve(np.array([[1, 2, 3], [4, 5, 7]]))
+    first = store.resolve(lc.marker_key([1, 2, 3], [4, 5, 6], 1))
+    second = store.resolve(lc.marker_key([1, 2, 3], [4, 5, 6], 1))
+    other = store.resolve(lc.marker_key([1, 2, 3], [4, 5, 2], 1))
 
     assert first == second
     assert (first.id, first.name) == (1, "M0")
     assert (other.id, other.name) == (2, "M1")
     assert store.count_markers() == 2
+    store.close()
+
+
+def test_resolve_collapses_large_amplitudes(tmp_path) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    big = store.resolve(lc.marker_key([8, 12, 9], [-8, -12, -9], 3))
+    small = store.resolve(lc.marker_key([6, 7, 6], [-6, -7, -6], 3))
+
+    assert big == small
+    assert store.count_markers() == 1
+    store.close()
+
+
+def test_schema_version_resets_old_database(tmp_path) -> None:
+    path = tmp_path / "markers.db"
+    store = MarkerStore(path)
+    store.resolve(lc.marker_key([1, 2, 3], [4, 5, 6], 1))
+    store.close()
+
+    conn = sqlite3.connect(str(path))
+    conn.execute("PRAGMA user_version = 1")
+    conn.commit()
+    conn.close()
+
+    store = MarkerStore(path)
+    assert store.count_markers() == 0
     store.close()
 
 
@@ -385,6 +413,84 @@ def test_collect_stride_skips_depths(tmp_path, csv_4x20: np.ndarray) -> None:
     store.close()
 
 
+def test_collect_stride_anchors_on_hist_from(tmp_path, csv_4x20: np.ndarray) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    run = collect_markers.collect_array_with_run(
+        csv_4x20,
+        "4x20.csv",
+        0,
+        21,
+        1,
+        4,
+        store,
+        stride=5,
+    )
+    assert run.matrices_saved == 5
+    depths = [
+        row[0]
+        for row in store._conn.execute(
+            "SELECT hist_back FROM matrices ORDER BY hist_back DESC"
+        )
+    ]
+    assert depths == [21, 16, 11, 6, 1]
+    store.close()
+
+
+def test_cli_clear_only_leaves_db_empty(
+    tmp_path, csv_4x20: np.ndarray, monkeypatch
+) -> None:
+    db = tmp_path / "markers.db"
+    store = MarkerStore(db)
+    collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 3, 1, 200, store)
+    assert store.count_matrices() == 3
+    store.close()
+
+    monkeypatch.setattr(
+        sys, "argv", ["collect_markers.py", "--db", str(db), "--clear-only"]
+    )
+    collect_markers.main()
+
+    store = MarkerStore(db)
+    assert store.count_matrices() == 0
+    assert store.run_stats()["runs"] == 0
+    store.close()
+
+
+def test_cli_clear_then_collects(
+    tmp_path, csv_4x20: np.ndarray, monkeypatch
+) -> None:
+    db = tmp_path / "markers.db"
+    store = MarkerStore(db)
+    collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 3, 1, 200, store)
+    store.close()
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "collect_markers.py",
+            "--db",
+            str(db),
+            "--csv",
+            str(config.DEFAULT_CSV),
+            "--order",
+            "1",
+            "--hist-from",
+            "4",
+            "--hist-to",
+            "1",
+            "--matrix-size",
+            "200",
+            "--clear",
+        ],
+    )
+    collect_markers.main()
+
+    store = MarkerStore(db)
+    assert store.count_matrices() == 4
+    store.close()
+
+
 def test_clear_all(tmp_path, csv_4x20: np.ndarray) -> None:
     store = MarkerStore(tmp_path / "markers.db")
     collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 3, 1, 200, store)
@@ -408,16 +514,18 @@ def test_handle_clear_db(tmp_path, csv_4x20: np.ndarray) -> None:
     store.close()
 
 
-def test_freq_and_holdout_tables(tmp_path, csv_4x20: np.ndarray) -> None:
+def test_freq_and_descriptive_tables(tmp_path, csv_4x20: np.ndarray) -> None:
     store = MarkerStore(tmp_path / "markers.db")
     collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 6, 1, 200, store)
     df = analyze_markers.load_occurrences(store)
     freq = analyze_markers.freq_table(df, 1)
     assert not freq.empty
     assert set(freq.columns) == {"order", "display_class", "matrices", "share"}
-    holdout = analyze_markers.holdout_table(df, 3, 1, 5)
-    assert not holdout.empty
-    assert "replicated" in holdout.columns
+    table = analyze_markers.marker_table(df, 1)
+    assert not table.empty
+    assert "excess" in table.columns
+    assert not {"p_value", "q_value", "z"} & set(table.columns)
+    assert table["excess"].is_monotonic_decreasing
     store.close()
 
 

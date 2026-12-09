@@ -55,7 +55,12 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--clear",
         action="store_true",
-        help="полностью очистить базу перед выходом",
+        help="полностью очистить базу перед сбором",
+    )
+    parser.add_argument(
+        "--clear-only",
+        action="store_true",
+        help="полностью очистить базу и выйти, без сбора",
     )
     return parser.parse_args()
 
@@ -109,10 +114,8 @@ def collect_array_with_run(
     step = -1 if hist_from >= hist_to else 1
     max_hist_back = rows - int(matrix_size) - 1
     saved = 0
-    for hist_back in range(hist_from, hist_to + step, step):
+    for hist_back in range(hist_from, hist_to + step, step * stride):
         if hist_back < 0 or hist_back > max_hist_back:
-            continue
-        if hist_back % stride:
             continue
         m_size = int(matrix_size)
         if m_size < 2:
@@ -246,10 +249,13 @@ def collect(
 def main() -> None:
     args = _parse_args()
     with MarkerStore(args.db) as store:
-        if args.clear:
+        if args.clear_only:
             store.clear_all()
             print("База очищена")
             return
+        if args.clear:
+            store.clear_all()
+            print("База очищена, начинаю сбор")
         run = collect_with_run(
             args.csv,
             args.order,

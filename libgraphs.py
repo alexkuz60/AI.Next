@@ -183,6 +183,7 @@ def combined_shapes_annotations(
     row2_top: float,
     selected_cells: Sequence[Sequence[int]] = (),
     titles: Sequence[dict] | None = None,
+    zone_labels: Sequence[str] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Build shapes and annotations for the combined waves/matrix figure.
 
@@ -191,7 +192,9 @@ def combined_shapes_annotations(
     titles when the figure is built from the section registry.
     """
     y_min, y_max = lc.calcWavesMinMax(diff_waves, matrix_levels, deep, deep_mode)
-    shapes, annotations = lc.createShapesAndAnnotations(track_zones, y_min, y_max)
+    shapes, annotations = lc.createShapesAndAnnotations(
+        track_zones, y_min, y_max, zone_labels
+    )
     shapes = list(shapes)
     shapes.append(
         dict(
@@ -861,6 +864,7 @@ def createCombinedSubplot(
     uirevision: str | None = None,
     selected_cells: Sequence[Sequence[int]] = (),
     collapsed: Sequence[str] = (),
+    zone_labels: Sequence[str] | None = None,
 ) -> go.Figure:
     """Объединённый subplot: волны/FFT сверху, матрица снизу."""
     x_max = len(diff_waves)
@@ -933,6 +937,7 @@ def createCombinedSubplot(
         domains[MATRIX_SECTION.key][1],
         selected_cells,
         titles=section_annotations(DEFAULT_SECTIONS, domains),
+        zone_labels=zone_labels,
     )
     fig.update_layout(shapes=shapes, annotations=annotations)
 

@@ -28,6 +28,8 @@ PROGNOSIS_COLUMNS = (
     "display_class",
 )
 
+SCHEMA_VERSION = 2
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
@@ -52,12 +54,13 @@ CREATE TABLE IF NOT EXISTS markers (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     signature BLOB NOT NULL UNIQUE,
-    c_prev INTEGER NOT NULL,
-    c_cur INTEGER NOT NULL,
-    c_next INTEGER NOT NULL,
-    r_prev INTEGER NOT NULL,
-    r_cur INTEGER NOT NULL,
-    r_next INTEGER NOT NULL,
+    l_prev INTEGER NOT NULL,
+    l_cur INTEGER NOT NULL,
+    l_next INTEGER NOT NULL,
+    w_prev INTEGER NOT NULL,
+    w_cur INTEGER NOT NULL,
+    w_next INTEGER NOT NULL,
+    deep_parity INTEGER NOT NULL DEFAULT 0,
     first_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -84,8 +87,12 @@ CREATE TABLE IF NOT EXISTS matrix_markers (
     marker_id INTEGER NOT NULL REFERENCES markers(id),
     track INTEGER NOT NULL,
     zone_pos INTEGER NOT NULL,
+    pair_role INTEGER NOT NULL DEFAULT 0,
     deep INTEGER NOT NULL,
-    PRIMARY KEY (matrix_id, track, zone_pos)
+    deep_parity INTEGER NOT NULL DEFAULT 0,
+    step_len INTEGER NOT NULL DEFAULT 0,
+    freq_class TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (matrix_id, track, zone_pos, pair_role)
 );
 
 CREATE INDEX IF NOT EXISTS idx_matrix_markers_marker
@@ -94,6 +101,8 @@ CREATE INDEX IF NOT EXISTS idx_matrix_markers_matrix_track
     ON matrix_markers(matrix_id, track);
 CREATE INDEX IF NOT EXISTS idx_matrix_markers_deep
     ON matrix_markers(deep);
+CREATE INDEX IF NOT EXISTS idx_matrix_markers_parity
+    ON matrix_markers(deep_parity);
 
 CREATE TABLE IF NOT EXISTS matrix_tracks (
     matrix_id INTEGER NOT NULL REFERENCES matrices(id) ON DELETE CASCADE,
@@ -130,12 +139,9 @@ CREATE INDEX IF NOT EXISTS idx_prognosis_v2_window
 """
 
 
-def marker_signature(matrix: np.ndarray) -> bytes:
-    """Return a deterministic byte key for a 2x3 relation matrix."""
-    arr = np.ascontiguousarray(matrix, dtype="<i4")
-    if arr.shape != (2, 3):
-        raise ValueError("Матрица отношений должна быть 2x3")
-    return arr.tobytes()
+def marker_signature(key: lc.MarkerKey) -> bytes:
+    """Return the deterministic byte key of a marker similarity key."""
+    return key.signature
 
 
 def archive_digest(data: np.ndarray) -> str:
@@ -155,96 +161,32 @@ class MarkerStore:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         with self._lock:
+            self._reset_if_outdated()
             self._conn.executescript(SCHEMA)
-            self._migrate()
+            self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             self._conn.commit()
         self._cache: dict[bytes, lc.MarkerRef] = {}
 
-    def _migrate(self) -> None:
-        """Bring an existing database up to the current schema."""
-        matrix_cols = {
-            row["name"] for row in self._conn.execute("PRAGMA table_info(matrices)")
-        }
-        if "sorted" not in matrix_cols:
-            self._rebuild_matrices()
-        track_cols = {
-            row["name"]
-            for row in self._conn.execute("PRAGMA table_info(matrix_tracks)")
-        }
-        if "freq_class" not in track_cols:
-            self._conn.execute(
-                "ALTER TABLE matrix_tracks ADD COLUMN freq_class TEXT NOT NULL DEFAULT ''"
-            )
-        if "repeated" not in track_cols:
-            self._conn.execute(
-                "ALTER TABLE matrix_tracks ADD COLUMN repeated INTEGER NOT NULL DEFAULT 0"
-            )
-        run_cols = {row["name"] for row in self._conn.execute("PRAGMA table_info(runs)")}
-        if "stride" not in run_cols:
-            self._conn.execute(
-                "ALTER TABLE runs ADD COLUMN stride INTEGER NOT NULL DEFAULT 1"
-            )
-        self._backfill_freq_class()
+    def _reset_if_outdated(self) -> None:
+        """Drop every table when the file was written by another schema version.
 
-    def _backfill_freq_class(self) -> None:
-        """Fill ``freq_class`` for rows written before the column existed."""
-        rows = self._conn.execute(
-            """
-            SELECT mt.matrix_id, mt.track, mt.max_deep, mx.matrix_size
-            FROM matrix_tracks AS mt
-            JOIN matrices AS mx ON mx.id = mt.matrix_id
-            WHERE mt.freq_class = ''
-            """
-        ).fetchall()
-        if not rows:
+        The marker database is a cache of collected runs, so a version bump
+        rebuilds it from scratch instead of migrating column by column.
+        """
+        version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
+        if version == SCHEMA_VERSION:
             return
-        updates = [
-            (
-                lc.track_freq_class(int(row["max_deep"]), int(row["matrix_size"])),
-                int(row["matrix_id"]),
-                int(row["track"]),
-            )
-            for row in rows
-        ]
-        self._conn.executemany(
-            "UPDATE matrix_tracks SET freq_class = ? WHERE matrix_id = ? AND track = ?",
-            updates,
-        )
-        self._conn.commit()
-
-    def _rebuild_matrices(self) -> None:
-        """Rebuild ``matrices`` to add variant columns and the new unique key."""
-        self._conn.commit()
         self._conn.execute("PRAGMA foreign_keys = OFF")
-        self._conn.executescript(
-            """
-            CREATE TABLE matrices_new (
-                id INTEGER PRIMARY KEY,
-                run_id INTEGER REFERENCES runs(id),
-                archive TEXT NOT NULL,
-                archive_hash TEXT NOT NULL DEFAULT '',
-                order_index INTEGER NOT NULL,
-                hist_back INTEGER NOT NULL,
-                matrix_size INTEGER NOT NULL,
-                max_nums INTEGER NOT NULL,
-                orders INTEGER NOT NULL DEFAULT 0,
-                sorted INTEGER NOT NULL DEFAULT 0,
-                deep_mode INTEGER NOT NULL DEFAULT 0,
-                win_track INTEGER,
-                created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                UNIQUE (archive, archive_hash, order_index, hist_back,
-                        matrix_size, max_nums, sorted, deep_mode)
-            );
-            INSERT INTO matrices_new
-                (id, archive, archive_hash, order_index, hist_back, matrix_size,
-                 max_nums, win_track, created_at, orders, sorted, deep_mode)
-            SELECT id, archive, archive_hash, order_index, hist_back, matrix_size,
-                   max_nums, win_track, created_at, 0, 0, 0
-            FROM matrices;
-            DROP TABLE matrices;
-            ALTER TABLE matrices_new RENAME TO matrices;
-            """
-        )
+        for table in (
+            "matrix_markers",
+            "matrix_tracks",
+            "matrices",
+            "markers",
+            "runs",
+            "prognosis_v2",
+            "prognosis",
+        ):
+            self._conn.execute(f"DROP TABLE IF EXISTS {table}")
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.commit()
 
@@ -258,14 +200,14 @@ class MarkerStore:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def resolve(self, matrix: np.ndarray) -> lc.MarkerRef:
-        """Return the stable dictionary identity for a relation matrix."""
-        signature = marker_signature(matrix)
+    def resolve(self, key: lc.MarkerKey) -> lc.MarkerRef:
+        """Return the stable dictionary identity for a marker similarity key."""
+        signature = marker_signature(key)
         cached = self._cache.get(signature)
         if cached is not None:
             return cached
 
-        values = [int(value) for value in np.asarray(matrix, dtype=int).ravel()]
+        values = (*key.level, *key.wave, int(key.deep_parity))
         with self._lock:
             row = self._conn.execute(
                 "SELECT id, name FROM markers WHERE signature = ?", (signature,)
@@ -280,9 +222,9 @@ class MarkerStore:
                 self._conn.execute(
                     """
                     INSERT INTO markers
-                        (id, name, signature, c_prev, c_cur, c_next,
-                         r_prev, r_cur, r_next)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        (id, name, signature, l_prev, l_cur, l_next,
+                         w_prev, w_cur, w_next, deep_parity)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (ref.id, ref.name, signature, *values),
                 )
@@ -320,7 +262,11 @@ class MarkerStore:
                     int(occ.marker_id),
                     int(occ.track),
                     int(occ.zone_pos),
+                    int(occ.pair_role),
                     int(occ.deep),
+                    int(occ.deep_parity),
+                    int(occ.step_len),
+                    str(occ.freq_class),
                 )
             )
         track_rows = _normalize_track_stats(track_stats)
@@ -382,8 +328,9 @@ class MarkerStore:
             self._conn.executemany(
                 """
                 INSERT INTO matrix_markers
-                    (matrix_id, marker_id, track, zone_pos, deep)
-                VALUES (?, ?, ?, ?, ?)
+                    (matrix_id, marker_id, track, zone_pos, pair_role, deep,
+                     deep_parity, step_len, freq_class)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [(matrix_id, *values) for values in occurrence_rows],
             )
@@ -419,7 +366,10 @@ class MarkerStore:
         for occ in core.marker_occurrences:
             marker_id = occ.marker_id
             if marker_id is None:
-                marker_id = self.resolve(np.asarray(occ.matrix, dtype=int)).id
+                key = occ.key or lc.marker_key_from_matrix(
+                    occ.matrix, occ.deep_parity
+                )
+                marker_id = self.resolve(key).id
             occurrences.append(replace(occ, marker_id=marker_id))
 
         track_stats = []
@@ -676,6 +626,9 @@ class MarkerStore:
             "order_index": "mx.order_index",
             "archive": "mx.archive",
             "deep": "mm.deep",
+            "deep_parity": "mm.deep_parity",
+            "pair_role": "mm.pair_role",
+            "step_class": "mm.freq_class",
             "sorted": "mx.sorted",
             "deep_mode": "mx.deep_mode",
             "freq_class": "mt.freq_class",

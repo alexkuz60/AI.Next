@@ -13,6 +13,94 @@
 
 ---
 
+## 2026-12-09 — этап 1: пакет 29 × 240
+
+Рабочее дерево (коммит не создан).
+
+### Что сделано
+
+1. **Шаг сбора.** `collect_markers.collect_array_with_run` идёт
+   `range(hist_from, hist_to + step, step * stride)` вместо перебора всех
+   глубин с фильтром `hist_back % stride`. Шаг якорится на `hist_from`,
+   поэтому `--hist-from 1 --stride 240` даёт `1, 241, …, 6721`, а не пустой
+   набор. Тест `test_collect_stride_anchors_on_hist_from` проверяет
+   `21, 16, 11, 6, 1`.
+
+2. **Очистка.** `--clear` очищает базу и продолжает сбор, `--clear-only`
+   очищает и выходит. Тесты `test_cli_clear_only_leaves_db_empty` и
+   `test_cli_clear_then_collects` проверяют оба режима через `main`.
+
+3. **Фильтр шага в анализе.** `analyze_markers.py` считает
+   `(hist_from - hist_back) % stride == 0`, где `hist_from` берётся из
+   последнего прогона. Прежний `hist_back % stride` при `hist_from = 1`
+   отбрасывал все строки.
+
+4. **Сбор пакета.** Ордера 1–4, `--matrix-size 240 --hist-from 1
+   --hist-to 6721 --stride 240`, база очищена перед ордером 1.
+
+### Проверка запуском
+
+`ruff check .` — чисто, `pytest` — 162 passed. Сбор: 29 матриц на ордер,
+116 всего, 895 маркеров, 55 540 вхождений (27 840 роли 0 и 27 700 роли 1),
+27 840 зон, 13 885 вхождений на ордер. Зон только с ролью 1 — 0, инвариант
+пары держится. Глубины — 29 значений от 1 до 6721. `marker_stats`
+группируется по `deep_parity`, `pair_role`, `step_class`.
+`analyze_markers.py --stride 240 --min-matrices 3 --top 5` отработал на
+116 матрицах.
+
+### Замечание
+
+Время сбора: 6,62 с на ордер 1 (первый прогон, создание схемы) и 1,26–1,62 с
+на остальные. Прежняя база на 4000 матриц заменена; восстановить её можно
+повторным сбором со `stride=1`.
+
+---
+
+## 2026-12-09 — этап 0: инференциальный слой убран, константы заморожены
+
+Рабочее дерево (коммит не создан).
+
+### Что сделано
+
+1. **`analyze_markers.py`.** Удалены `_bh_qvalues`, `holdout_table`,
+   `cross_order_table`, `robustness_table`, импорт `scipy.stats.norm` и
+   аргументы `--split-hist`, `--holdout-top`, `--cross-order-top`.
+   `marker_table` больше не считает `z`, `p_value`, `q_value` и сортирует по
+   `excess`, затем по `winner_hits`. `order_table` и `split_table` отдают
+   `matrices`, `winner_hits`, `winner_share`, `expected_share`, `excess`.
+   В `main` убраны секции hold-out, кросс-ордера и устойчивости.
+
+2. **`handlers.py`.** `handle_history` потерял параметр `split_hist`; ключ
+   кэша — `(order, threshold, bucket)`. Из таблицы History убраны колонка
+   `q_value` и блоки hold-out, кросс-ордера, robustness.
+
+3. **`layout.py`.** `historyContent` больше не принимает `holdout_df`,
+   `cross_df`, `robust_df`; соответствующие аккордеоны удалены.
+
+4. **`config.py`.** Добавлены константы этапов: `PACK_MATRIX_SIZE = 240`,
+   `PACK_STRIDE = 240`, `PACK_HIST_FROM = 1`, `PACK_HIST_TO = 6721`,
+   `CLUSTER_BASE_WINDOW = 29`, `CLUSTER_EXCESS_PP = 5.0`,
+   `CLUSTER_MIN_DURATION = 3`, `HOMO_MAXIMA = 11`, `HOMO_TOP_K = 11`,
+   `SURROGATE_BLOCK = 240`, `SURROGATE_RUNS = 200`.
+
+5. **Тесты.** `test_freq_and_holdout_tables` заменён на
+   `test_freq_and_descriptive_tables`: проверяет колонки `freq_table`,
+   отсутствие `p_value`/`q_value`/`z` и монотонность `excess`.
+
+### Проверка запуском
+
+`ruff check .` — чисто, `pytest` — 159 passed. `analyze_markers.py --top 3
+--min-matrices 5` на текущей базе (4000 матриц, 1054 маркера, 1 594 775
+вхождений) отработал: таблица маркеров, пары, ордера, частотности, глубины и
+разрезы печатаются без q-значений.
+
+### Замечание
+
+Шаг сбора (`hist_back % stride`) и поведение `--clear` не трогались — это
+этап 1. База не очищалась.
+
+---
+
 ## 2026-12-06 — отдельная линейная ось и слои гистограмм
 
 Поверх предыдущей записи, рабочее дерево (коммит не создан).

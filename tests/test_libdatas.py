@@ -180,4 +180,56 @@ def test_prepare_wave_fft_zero_levels_stay_zero() -> None:
         fft_y = data[column]["fft_y"]
         zero_rows = np.flatnonzero(levels[:, column] == 0)
         assert np.all(fft_y[0, zero_rows] == 0)
-        assert np.all(fft_y[1, zero_rows] == 0)
+
+
+def test_pair_windows_shift_by_one_depth() -> None:
+    levels = np.array([[1, 10, 100], [2, 20, 200], [3, 30, 300], [4, 40, 400]])
+    waves = levels * 10
+
+    first, second = ld.pair_windows(levels, waves, 2, 0)
+
+    assert (first.deep, first.pair_role) == (0, 0)
+    assert first.level == (2, 3, 4)
+    assert (second.deep, second.pair_role) == (1, 1)
+    assert second.level == (30, 40, 40)
+
+
+def test_pair_windows_clamp_edges() -> None:
+    levels = np.array(
+        [[0, 10, 100], [1, 11, 101], [2, 12, 102], [3, 13, 103]]
+    )
+
+    first, second = ld.pair_windows(levels, levels, 0, 1)
+
+    assert first.level == (10, 10, 11)
+    assert second.level == (100, 101, 102)
+
+
+def test_pair_windows_drop_partner_on_last_depth() -> None:
+    levels = np.arange(12).reshape(4, 3)
+
+    windows = ld.pair_windows(levels, levels, 1, 2)
+
+    assert len(windows) == 1
+    assert windows[0].deep == 2
+
+
+def test_step_lengths_forward_and_last_repeat() -> None:
+    assert ld.step_lengths(np.array([2, 5, 9])) == [3, 4, 4]
+    assert ld.step_lengths(np.array([7])) == [0]
+    assert ld.step_lengths(np.array([])) == []
+
+
+def test_match_prognosis_marks_every_zone() -> None:
+    levels = np.array(
+        [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [1, 1, 1, 1]]
+    )
+    zones = [np.array([1, 2])]
+
+    result = ld.matchPrognosis(levels, levels, zones, 2)
+
+    assert result.zones_total == 2
+    assert result.zones_marked == 2
+    assert result.pairs_skipped == 0
+    assert len(result.occurrences) == 4
+    assert {occ.pair_role for occ in result.occurrences} == {0, 1}

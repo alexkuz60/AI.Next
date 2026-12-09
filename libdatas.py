@@ -357,13 +357,75 @@ def calcWavesForDeepLevels(passport: np.ndarray, max_deep: int) -> tuple[np.ndar
 
 # ── Prognosis ────────────────────────────────────────────────────────────────
 
+PAIR_SHIFT = 1
+
+
+@dataclass(frozen=True, slots=True)
+class PairWindow:
+    """One marker window of a transition zone pair."""
+
+    deep: int
+    pair_role: int
+    level: tuple[int, int, int]
+    wave: tuple[int, int, int]
+
+
+def pair_windows(
+    matrix_levels: np.ndarray,
+    diff_waves: np.ndarray,
+    x: int,
+    deep: int,
+    shift: int = PAIR_SHIFT,
+) -> tuple[PairWindow, ...]:
+    """Read the two marker windows of one transition zone.
+
+    Role ``0`` is the zone depth ``deep`` read at ``[x-1, x, x+1]``; role ``1``
+    is ``deep + 1`` read at ``[x, x+1, x+2]``, i.e. the same history shifted one
+    sample forward.  Indices are clamped to the matrix bounds, so the edges
+    repeat the border sample instead of wrapping around.  The partner window is
+    dropped when ``deep + 1`` is outside ``diff_waves``.
+    """
+    rows = int(diff_waves.shape[0])
+    max_deep = int(diff_waves.shape[1])
+    windows: list[PairWindow] = []
+    for role in (0, 1):
+        level_deep = int(deep) + role
+        if level_deep >= max_deep:
+            break
+        start = int(x) - 1 + role * int(shift)
+        idx = [min(max(start + offset, 0), rows - 1) for offset in range(3)]
+        windows.append(
+            PairWindow(
+                deep=level_deep,
+                pair_role=role,
+                level=tuple(int(matrix_levels[i, level_deep]) for i in idx),
+                wave=tuple(int(diff_waves[i, level_deep]) for i in idx),
+            )
+        )
+    return tuple(windows)
+
+
+def step_lengths(zones: np.ndarray) -> list[int]:
+    """Distance from each zone to the next one; the last repeats the previous."""
+    count = len(zones)
+    if count == 0:
+        return []
+    if count == 1:
+        return [0]
+    steps = [int(zones[i + 1]) - int(zones[i]) for i in range(count - 1)]
+    return steps + [steps[-1]]
+
+
 @dataclass(slots=True)
 class PrognosisResult:
-    """Chances, marker table and raw marker hits for one computed matrix."""
+    """Chances, marker table, raw marker hits and zone coverage of one matrix."""
 
     chances: list[float]
     mr_table: pd.DataFrame
     occurrences: list[lc.MarkerOccurrence]
+    zones_total: int = 0
+    zones_marked: int = 0
+    pairs_skipped: int = 0
 
 
 def matchPrognosis(
@@ -371,19 +433,23 @@ def matchPrognosis(
     matrix_levels: np.ndarray,
     leaps_zones: list[np.ndarray],
     max_nums: int,
-    marker_resolver: Callable[[np.ndarray], lc.MarkerRef] | None = None,
+    marker_resolver: Callable[[lc.MarkerKey], lc.MarkerRef] | None = None,
 ) -> PrognosisResult:
-    """Evaluate track chances based on wave relation patterns at transition zones.
+    """Collect a marker pair for every transition zone and score the chances.
 
-    Each zone is read at ``x`` with its two neighbours ``xp``/``xn`` clamped to
-    the matrix bounds, so the first and the last zone repeat the edge sample
-    instead of wrapping around.
+    Every zone is marked, not only the zones where both waves change: the pair
+    covers a constant wave, a constant level and a plateau against a plateau.
+    ``chances`` keeps the old gate on the zone-depth window, so the metric still
+    measures how often both waves move together instead of turning into ``1.0``.
     """
     chances: list[float] = []
     mr_list: list[np.ndarray] = []
     mr_index: dict[bytes, str] = {}
     mr_map: list[list[lc.MarkerHit]] = []
     occurrences: list[lc.MarkerOccurrence] = []
+    zones_total = 0
+    zones_marked = 0
+    pairs_skipped = 0
 
     tracks_num = len(leaps_zones)
     max_deep = diff_waves.shape[1]
@@ -391,6 +457,7 @@ def matchPrognosis(
     for tr in range(tracks_num):
         track_zones = leaps_zones[tr]
         n_zones = len(track_zones)
+        steps = step_lengths(track_zones)
         deep = 1
         signs_weight = 0
         mr_track_map: list[lc.MarkerHit] = []
@@ -399,37 +466,49 @@ def matchPrognosis(
             if deep >= max_deep:
                 break
             x = int(zone)
-            rw = diff_waves[:, deep]
-            cw = matrix_levels[:, deep]
-            xp = max(x - 1, 0)
-            xn = min(x + 1, len(rw) - 1)
+            windows = pair_windows(matrix_levels, diff_waves, x, deep)
+            zones_total += 1
+            if len(windows) < 2:
+                pairs_skipped += 1
+            step_len = steps[zone_pos]
+            freq_class = lc.gap_freq_class(step_len)
 
-            rp, rc, rn = rw[xp], rw[x], rw[xn]
-            cp, cc, cn = cw[xp], cw[x], cw[xn]
-
-            if not (cp == cc == cn) and not (rp == rc == rn):
-                mr = lc.matchRelationMatrix(
-                    np.array([cp, cc, cn]),
-                    np.array([rp, rc, rn]),
-                )
+            for window in windows:
+                key = lc.marker_key(window.level, window.wave, window.deep)
                 if marker_resolver is not None:
-                    ref = marker_resolver(mr)
+                    ref = marker_resolver(key)
                     marker_id, mr_name = ref.id, ref.name
                 else:
                     marker_id = None
-                    mr_name = lc.add_matrix_if_not_exists(mr_list, mr, mr_index)
-                mr_track_map.append(lc.MarkerHit(deep=deep, name=mr_name))
+                    mr_name = lc.add_matrix_if_not_exists(
+                        mr_list,
+                        np.array([window.level, window.wave]),
+                        mr_index,
+                    )
+                mr_track_map.append(lc.MarkerHit(deep=window.deep, name=mr_name))
                 occurrences.append(
                     lc.MarkerOccurrence(
                         track=tr,
                         zone_pos=zone_pos,
-                        deep=deep,
+                        deep=window.deep,
                         marker_id=marker_id,
                         marker_name=mr_name,
-                        matrix=tuple(tuple(int(v) for v in row) for row in mr),
+                        matrix=(window.level, window.wave),
+                        deep_parity=window.deep % 2,
+                        pair_role=window.pair_role,
+                        step_len=step_len,
+                        freq_class=freq_class,
+                        key=key,
                     )
                 )
-                signs_weight += 1
+                if window.pair_role == 0:
+                    zones_marked += 1
+
+            if windows:
+                cp, cc, cn = windows[0].level
+                rp, rc, rn = windows[0].wave
+                if not (cp == cc == cn) and not (rp == rc == rn):
+                    signs_weight += 1
 
             deep += 1
 
@@ -438,7 +517,14 @@ def matchPrognosis(
         mr_map.append(mr_track_map)
 
     mr_table = lc.make_markers_map_with_indices(mr_map, max_nums - 1)
-    return PrognosisResult(chances=chances, mr_table=mr_table, occurrences=occurrences)
+    return PrognosisResult(
+        chances=chances,
+        mr_table=mr_table,
+        occurrences=occurrences,
+        zones_total=zones_total,
+        zones_marked=zones_marked,
+        pairs_skipped=pairs_skipped,
+    )
 
 
 def homoPrognosis(

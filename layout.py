@@ -15,6 +15,27 @@ ICON_NAMES = [
     "tabler:waves-electricity",
 ]
 
+GRAPH_CONFIG = {
+    "responsive": True,
+    "displaylogo": False,
+    "modeBarButtonsToRemove": [
+        "zoom2d",
+        "pan2d",
+        "select2d",
+        "lasso2d",
+        "zoomIn2d",
+        "zoomOut2d",
+        "toggleSpikelines",
+        "hoverClosestCartesian",
+        "hoverCompareCartesian",
+        "toggleHover",
+        "toImage",
+        "sendDataToCloud",
+        "editInChartStudio",
+        "logomark",
+    ],
+}
+
 
 def mode_icon(mode: int) -> DashIconify:
     """Return a fresh icon component for a deep-shift mode."""
@@ -202,19 +223,6 @@ def format_duration(seconds: float) -> str:
     return f"{hours} ч {minutes} мин"
 
 
-def _historySection(title: str, df: pd.DataFrame | None) -> dmc.Stack | None:
-    """Build one titled table section, or ``None`` when there is no data."""
-    if df is None or df.empty:
-        return None
-    return dmc.Stack(
-        [
-            dmc.Text(title, fw=700, size="sm"),
-            dmc.Box(historyTable(df), style={"overflowX": "auto"}),
-        ],
-        gap=4,
-    )
-
-
 def historyContent(
     summary: dict,
     marker_df: pd.DataFrame,
@@ -224,9 +232,6 @@ def historyContent(
     freq_df: pd.DataFrame | None = None,
     combo_df: pd.DataFrame | None = None,
     deep_df: pd.DataFrame | None = None,
-    holdout_df: pd.DataFrame | None = None,
-    cross_df: pd.DataFrame | None = None,
-    robust_df: pd.DataFrame | None = None,
     runs_df: pd.DataFrame | None = None,
 ) -> list:
     """Build the history tab body: KPIs, charts, marker and check tables."""
@@ -247,28 +252,62 @@ def historyContent(
         dmc.Grid(
             [
                 dmc.GridCol(
-                    dcc.Loading(dcc.Graph(figure=fig_fav), type="circle"), span=6
+                    dcc.Loading(
+                        dcc.Graph(figure=fig_fav, config=GRAPH_CONFIG),
+                        type="circle",
+                    ),
+                    span=6,
                 ),
                 dmc.GridCol(
-                    dcc.Loading(dcc.Graph(figure=fig_depth), type="circle"), span=6
+                    dcc.Loading(
+                        dcc.Graph(figure=fig_depth, config=GRAPH_CONFIG),
+                        type="circle",
+                    ),
+                    span=6,
                 ),
             ],
             gutter="sm",
         ),
-        dmc.Box(historyTable(marker_df), style={"overflowX": "auto"}),
+    ]
+    items = [
+        dmc.AccordionItem(
+            [
+                dmc.AccordionControl("Маркеры и благоприятность"),
+                dmc.AccordionPanel(
+                    dmc.Box(historyTable(marker_df), style={"overflowX": "auto"})
+                ),
+            ],
+            value="markers",
+        )
     ]
     for title, table in (
         ("Победители по признаку частотности", freq_df),
         ("Комбинации частотностей по ордерам", combo_df),
         ("Глубины события лучшего маркера", deep_df),
-        ("Hold-out: train / test", holdout_df),
-        ("Кросс-ордерная проверка", cross_df),
-        ("Устойчивость к sorted / deep_mode", robust_df),
         ("Прогоны и время", runs_df),
     ):
-        section = _historySection(title, table)
-        if section is not None:
-            sections.append(section)
+        if table is None or table.empty:
+            continue
+        items.append(
+            dmc.AccordionItem(
+                [
+                    dmc.AccordionControl(title),
+                    dmc.AccordionPanel(
+                        dmc.Box(historyTable(table), style={"overflowX": "auto"})
+                    ),
+                ],
+                value=title,
+            )
+        )
+    sections.append(
+        dmc.Accordion(
+            items,
+            multiple=True,
+            value=[item.value for item in items],
+            variant="separated",
+            chevronPosition="left",
+        )
+    )
     return sections
 
 
@@ -645,7 +684,7 @@ def build_layout(
                                                 figure=fig_matrix,
                                                 id="id-matrix",
                                                 style={"height": "calc(100vh - 180px)"},
-                                                config={"responsive": True},
+                                                config=GRAPH_CONFIG,
                                             ),
                                             type="circle",
                                             delay_show=300,
@@ -669,9 +708,7 @@ def build_layout(
                                                                 style={
                                                                     "height": "340px"
                                                                 },
-                                                                config={
-                                                                    "responsive": True
-                                                                },
+                                                                config=GRAPH_CONFIG,
                                                             ),
                                                             type="circle",
                                                             delay_show=300,
@@ -813,22 +850,27 @@ def build_layout(
     )
 
     history_panel = dmc.TabsPanel(
-        dmc.Stack(
-            [
-                history_controls,
-                dcc.Loading(
+        dcc.Loading(
+            dmc.Stack(
+                [
+                    history_controls,
                     dmc.Box(
                         history_children
                         if history_children is not None
                         else history_placeholder,
                         id="id-history-content",
                     ),
-                    type="circle",
-                    delay_show=200,
-                ),
-            ],
-            gap="sm",
-            pt="sm",
+                ],
+                gap="sm",
+                pt="sm",
+            ),
+            type="circle",
+            delay_show=150,
+            overlay_style={
+                "background": "rgba(20,21,23,0.55)",
+                "backdropFilter": "blur(1px)",
+                "zIndex": 10,
+            },
         ),
         value="history",
     )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import comb
 
@@ -15,12 +16,98 @@ class MarkerRef:
     name: str
 
 
+AMPLITUDE_CLASSES = ("Z", "N", "S", "M", "L")
+AMPLITUDE_ORDER = {"Z": 0, "N": 1, "S": 2, "M": 3, "L": 4}
+AMPLITUDE_BOUNDS = ((0, "Z"), (1, "N"), (2, "S"), (5, "M"))
+
+
+def amplitude_class(value: int) -> str:
+    """Classify a wave sample by magnitude, dropping the sign.
+
+    ``0`` is ``Z``, ``±1`` is ``N``, ``±2`` is ``S``, ``±3..±5`` is ``M`` and
+    everything above is ``L``.  Large amplitudes carry no extra information
+    because the waves have no vertical drops, so they share one class.
+    """
+    magnitude = abs(int(value))
+    for bound, name in AMPLITUDE_BOUNDS:
+        if magnitude <= bound:
+            return name
+    return "L"
+
+
+def amplitude_order(value: int) -> int:
+    """Signed ordinal of a wave sample: ``0``, ``±1``, ``±2``, ``±3``, ``±4``."""
+    order = AMPLITUDE_ORDER[amplitude_class(value)]
+    return -order if int(value) < 0 else order
+
+
+def wave_slope(prev: int, cur: int) -> int:
+    """Direction from the previous sample to the current one: ``-1``, ``0``, ``1``."""
+    return (int(cur) > int(prev)) - (int(cur) < int(prev))
+
+
+def zero_crossing(prev: int, cur: int) -> bool:
+    """True when two neighbouring samples have opposite non-zero signs."""
+    return (int(prev) > 0 > int(cur)) or (int(prev) < 0 < int(cur))
+
+
+@dataclass(frozen=True, slots=True)
+class MarkerKey:
+    """Similarity key of a marker: amplitude classes of both waves plus parity.
+
+    ``level`` and ``wave`` hold signed ordinals in ``-4..4`` (see
+    :func:`amplitude_order`), so ``±8`` and ``±12`` share a class while ``0``,
+    ``±1`` and ``±2`` stay distinct.  The slope is derived from the triple and
+    is deliberately not part of the key.
+    """
+
+    level: tuple[int, int, int]
+    wave: tuple[int, int, int]
+    deep_parity: int
+
+    @property
+    def signature(self) -> bytes:
+        """Deterministic byte key of the marker, stable across runs."""
+        codes = (*self.level, *self.wave)
+        return bytes(code + 4 for code in codes) + bytes([self.deep_parity & 1])
+
+    def classes(self) -> tuple[str, ...]:
+        """Readable class letters of both triples, for logs and tests."""
+        return tuple(AMPLITUDE_CLASSES[abs(code)] for code in (*self.level, *self.wave))
+
+
+def marker_key(level: Sequence[int], wave: Sequence[int], deep: int) -> MarkerKey:
+    """Build the similarity key of one marker window."""
+    if len(level) != 3 or len(wave) != 3:
+        raise ValueError("Окно маркера должно содержать по три отсчёта")
+    return MarkerKey(
+        level=tuple(amplitude_order(v) for v in level),
+        wave=tuple(amplitude_order(v) for v in wave),
+        deep_parity=int(deep) % 2,
+    )
+
+
+def marker_key_from_matrix(matrix: object, deep_parity: int = 0) -> MarkerKey:
+    """Build a key from a legacy 2x3 relation matrix of raw samples."""
+    arr = np.asarray(matrix, dtype=int)
+    if arr.shape != (2, 3):
+        raise ValueError("Матрица отношений должна быть 2x3")
+    return MarkerKey(
+        level=tuple(amplitude_order(v) for v in arr[0]),
+        wave=tuple(amplitude_order(v) for v in arr[1]),
+        deep_parity=int(deep_parity) % 2,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class MarkerOccurrence:
     """One marker hit at a track transition zone.
 
     ``marker_id`` is the stable dictionary id when a resolver was supplied;
-    otherwise it is ``None`` and the marker only has a local name.
+    otherwise it is ``None`` and the marker only has a local name.  ``pair_role``
+    is ``0`` for the marker of the zone depth and ``1`` for its partner one
+    depth deeper; ``step_len`` is the track step at that depth and
+    ``freq_class`` its five-class label.
     """
 
     track: int
@@ -29,6 +116,11 @@ class MarkerOccurrence:
     marker_id: int | None
     marker_name: str
     matrix: tuple[tuple[int, int, int], tuple[int, int, int]]
+    deep_parity: int = 0
+    pair_role: int = 0
+    step_len: int = 0
+    freq_class: str = ""
+    key: MarkerKey | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,12 +265,17 @@ def createShapesAndAnnotations(
     track_zones: np.ndarray,
     y_min: float,
     y_max: float,
+    labels: Sequence[str] | None = None,
 ) -> tuple[list[dict], list[dict]]:
-    """Build Plotly shapes and annotations for track transition zones."""
+    """Build Plotly shapes and annotations for track transition zones.
+
+    ``labels`` holds the marker name of every zone at the plotted depth; a
+    missing or empty label falls back to a dash instead of the x coordinate.
+    """
     shapes: list[dict] = []
     annotations: list[dict] = []
     number = 1
-    for x in track_zones:
+    for index, x in enumerate(track_zones):
         shapes.append(
             dict(type="rect", x0=x - 1, x1=x + 1, y0=y_min, y1=y_max,
                  fillcolor="rgba(255,165,0,0.1)", line=dict(width=0.1))
@@ -187,13 +284,40 @@ def createShapesAndAnnotations(
             dict(type="line", x0=x, x1=x, y0=y_min, y1=y_max,
                  line=dict(color="orange", width=1, dash="dot"))
         )
+        if labels is None:
+            text = f"#{number}:x{x}"
+        else:
+            label = labels[index] if index < len(labels) else None
+            text = f"#{number}:{label or '—'}"
         annotations.append(
-            dict(x=x, y=y_max, text=f"#{number}:x{x}", showarrow=True,
+            dict(x=x, y=y_max, text=text, showarrow=True,
                  arrowhead=1, ax=0, ay=-40, bordercolor="orange", borderwidth=1,
                  bgcolor="rgba(30,30,30,0.5)", font=dict(color="white", size=14))
         )
         number += 1
     return shapes, annotations
+
+
+def zone_marker_labels(
+    occurrences: Sequence[MarkerOccurrence],
+    track: int,
+    zone_count: int,
+) -> list[str]:
+    """Marker names of every transition zone of one track; ``—`` if unmarked.
+
+    Only ``pair_role == 0`` is shown: the partner marker of the pair lives in
+    the database and must not widen the annotation label.
+    """
+    names: list[list[str]] = [[] for _ in range(max(0, int(zone_count)))]
+    for occurrence in sorted(occurrences, key=lambda occ: occ.deep):
+        if occurrence.track != track or not 0 <= occurrence.zone_pos < len(names):
+            continue
+        if occurrence.pair_role != 0:
+            continue
+        zone_names = names[occurrence.zone_pos]
+        if occurrence.marker_name not in zone_names:
+            zone_names.append(occurrence.marker_name)
+    return [",".join(zone_names) if zone_names else "—" for zone_names in names]
 
 
 def chancesToPercentes(chances: list[float]) -> np.ndarray:

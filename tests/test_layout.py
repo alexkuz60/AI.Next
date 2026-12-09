@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import pandas as pd
+import plotly.graph_objects as go
 
 import libdatas as ld
-from layout import format_duration, mrTableData
+from layout import format_duration, historyContent, mrTableData
 
 
 def test_format_duration() -> None:
@@ -92,3 +93,17 @@ def test_mr_table_no_winner_without_history() -> None:
         for row in _rows(children)
         for cell in row.children
     )
+
+
+def test_history_content_tables_are_collapsible() -> None:
+    children = historyContent(
+        {"matrices": 1},
+        pd.DataFrame({"marker": ["M0"], "excess": [1.0]}),
+        go.Figure(),
+        go.Figure(),
+        freq_df=pd.DataFrame({"class": ["normal"], "count": [1]}),
+    )
+    accordion = children[-1]
+    assert accordion.multiple is True
+    assert accordion.value == ["markers", "Победители по признаку частотности"]
+    assert [item.value for item in accordion.children] == accordion.value

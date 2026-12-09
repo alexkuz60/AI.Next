@@ -5,7 +5,6 @@ from itertools import combinations
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
 
 import config
 import libcore as lc
@@ -27,14 +26,6 @@ def _parse_args() -> argparse.Namespace:
         default=1,
         help="шаг по hist_back; stride=matrix_size убирает перекрытие окон",
     )
-    parser.add_argument(
-        "--split-hist",
-        type=int,
-        default=500,
-        help="граница train/hold-out по hist_back",
-    )
-    parser.add_argument("--holdout-top", type=int, default=15)
-    parser.add_argument("--cross-order-top", type=int, default=5)
     parser.add_argument(
         "--variant",
         choices=("all", "sorted", "unsorted"),
@@ -66,6 +57,10 @@ def load_occurrences(store: MarkerStore) -> pd.DataFrame:
                mm.track,
                mm.zone_pos,
                mm.deep,
+               mm.pair_role,
+               mm.deep_parity,
+               mm.step_len,
+               mm.freq_class AS step_class,
                mx.order_index,
                mx.hist_back,
                mx.matrix_size,
@@ -89,19 +84,6 @@ def load_occurrences(store: MarkerStore) -> pd.DataFrame:
         columns = [item[0] for item in cursor.description]
         rows = cursor.fetchall()
     return pd.DataFrame.from_records([tuple(row) for row in rows], columns=columns)
-
-
-def _bh_qvalues(pvals: np.ndarray) -> np.ndarray:
-    """Benjamini-Hochberg false discovery rate."""
-    n = pvals.size
-    if n == 0:
-        return pvals
-    order = np.argsort(pvals)
-    ranked = pvals[order] * n / np.arange(1, n + 1)
-    ranked = np.minimum.accumulate(ranked[::-1])[::-1]
-    out = np.empty(n)
-    out[order] = np.clip(ranked, 0.0, 1.0)
-    return out
 
 
 def _add_range(df: pd.DataFrame) -> pd.DataFrame:
@@ -194,30 +176,22 @@ def marker_table(df: pd.DataFrame, min_matrices: int) -> pd.DataFrame:
         matrices=("matrix_id", "nunique"),
         winner_hits=("won", "sum"),
         expected_hits=("p", "sum"),
-        var=("p", lambda s: float((s * (1.0 - s)).sum())),
         mean_tracks=("tracks", "mean"),
         mean_tracks_in_range=("tracks_in_range", "mean"),
     )
     grouped["winner_share"] = 100.0 * grouped["winner_hits"] / grouped["matrices"]
     grouped["expected_share"] = 100.0 * grouped["expected_hits"] / grouped["matrices"]
     grouped["excess"] = grouped["winner_share"] - grouped["expected_share"]
-    grouped["z"] = (grouped["winner_hits"] - grouped["expected_hits"]) / np.sqrt(
-        grouped["var"].clip(lower=1e-12)
-    )
-    grouped["p_value"] = norm.sf(grouped["z"])
-    grouped["q_value"] = _bh_qvalues(grouped["p_value"].to_numpy())
 
     names = df.drop_duplicates("marker_id").set_index("marker_id")["marker"]
     grouped["marker"] = grouped["marker_id"].map(names)
     grouped["mean_tracks"] = grouped["mean_tracks"].round(2)
     grouped["mean_tracks_in_range"] = grouped["mean_tracks_in_range"].round(2)
-    for column in ("winner_share", "expected_share", "excess", "z"):
+    for column in ("winner_share", "expected_share", "excess"):
         grouped[column] = grouped[column].round(2)
-    grouped["p_value"] = grouped["p_value"].round(4)
-    grouped["q_value"] = grouped["q_value"].round(4)
 
     grouped = grouped[grouped["matrices"] >= min_matrices]
-    return grouped.sort_values(["q_value", "excess"], ascending=[True, False]).reset_index(
+    return grouped.sort_values(["excess", "winner_hits"], ascending=[False, False]).reset_index(
         drop=True
     )[
         [
@@ -228,9 +202,6 @@ def marker_table(df: pd.DataFrame, min_matrices: int) -> pd.DataFrame:
             "winner_share",
             "expected_share",
             "excess",
-            "z",
-            "p_value",
-            "q_value",
             "mean_tracks",
             "mean_tracks_in_range",
         ]
@@ -440,118 +411,6 @@ def freq_combo_table(df: pd.DataFrame) -> pd.DataFrame:
     return combos.head(20).round(2).reset_index(drop=True)
 
 
-def holdout_table(
-    df: pd.DataFrame,
-    split_hist: int,
-    min_matrices: int,
-    top: int,
-) -> pd.DataFrame:
-    """Select markers on the train depths and confirm them on the hold-out."""
-    train = df[df["hist_back"] <= split_hist]
-    test = df[df["hist_back"] > split_hist]
-    if train.empty or test.empty:
-        return pd.DataFrame()
-
-    train_table = marker_table(train, min_matrices).head(top)
-    if train_table.empty:
-        return pd.DataFrame()
-    test_table = marker_table(test, min_matrices)
-    merged = train_table.merge(
-        test_table, on=["marker_id", "marker"], how="left", suffixes=("_train", "_test")
-    )
-    merged["replicated"] = (merged["p_value_test"] < 0.05) & (
-        merged["excess_test"] > 0
-    )
-    columns = [
-        "marker",
-        "matrices_train",
-        "winner_share_train",
-        "expected_share_train",
-        "excess_train",
-        "p_value_train",
-        "matrices_test",
-        "winner_share_test",
-        "expected_share_test",
-        "excess_test",
-        "p_value_test",
-        "replicated",
-    ]
-    return merged[columns].reset_index(drop=True)
-
-
-def cross_order_table(
-    df: pd.DataFrame,
-    min_matrices: int,
-    top: int,
-) -> pd.DataFrame:
-    """Select markers on one order and confirm them on the other orders."""
-    frames = []
-    for order_index, chunk in df.groupby("order_index"):
-        train_table = marker_table(chunk, min_matrices).head(top)
-        if train_table.empty:
-            continue
-        other = df[df["order_index"] != order_index]
-        if other.empty:
-            continue
-        other_table = marker_table(other, min_matrices)
-        merged = train_table.merge(
-            other_table,
-            on=["marker_id", "marker"],
-            how="left",
-            suffixes=("_order", "_other"),
-        )
-        merged["order"] = int(order_index) + 1
-        merged["replicated"] = (merged["p_value_other"] < 0.05) & (
-            merged["excess_other"] > 0
-        )
-        frames.append(
-            merged[
-                [
-                    "order",
-                    "marker",
-                    "matrices_order",
-                    "winner_share_order",
-                    "excess_order",
-                    "p_value_order",
-                    "matrices_other",
-                    "winner_share_other",
-                    "excess_other",
-                    "p_value_other",
-                    "replicated",
-                ]
-            ]
-        )
-    if not frames:
-        return pd.DataFrame()
-    return pd.concat(frames, ignore_index=True)
-
-
-def robustness_table(
-    df: pd.DataFrame,
-    min_matrices: int,
-    top: int,
-) -> pd.DataFrame:
-    """Top marker per sorted/deep-mode variant."""
-    rows = []
-    for (sorted_flag, deep_mode), chunk in df.groupby(["sorted", "deep_mode"]):
-        table = marker_table(chunk, min_matrices).head(top)
-        if table.empty:
-            continue
-        best = table.iloc[0]
-        rows.append(
-            {
-                "sorted": int(sorted_flag),
-                "deep_mode": int(deep_mode),
-                "matrices": int(chunk["matrix_id"].nunique()),
-                "top_marker": best["marker"],
-                "winner_share": best["winner_share"],
-                "excess": best["excess"],
-                "p_value": best["p_value"],
-            }
-        )
-    return pd.DataFrame(rows)
-
-
 def order_table(df: pd.DataFrame, min_matrices: int) -> pd.DataFrame:
     """Best markers per order by excess over the random-winner baseline."""
     frames = []
@@ -572,7 +431,41 @@ def order_table(df: pd.DataFrame, min_matrices: int) -> pd.DataFrame:
             "winner_share",
             "expected_share",
             "excess",
-            "q_value",
+        ]
+    ]
+
+
+def split_table(
+    df: pd.DataFrame,
+    column: str,
+    min_matrices: int,
+    top: int = 3,
+) -> pd.DataFrame:
+    """Best markers inside every value of one structural column.
+
+    ``column`` is ``pair_role``, ``deep_parity`` or ``step_class``: the new
+    marker format separates these, so a marker that only works as the zone-depth
+    member of a pair must not be averaged together with its partner.
+    """
+    frames = []
+    for value, chunk in df.groupby(column):
+        table = marker_table(chunk, min_matrices)
+        if table.empty:
+            continue
+        table = table.head(top).copy()
+        table.insert(0, column, value)
+        frames.append(table)
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, ignore_index=True)[
+        [
+            column,
+            "marker",
+            "matrices",
+            "winner_hits",
+            "winner_share",
+            "expected_share",
+            "excess",
         ]
     ]
 
@@ -608,7 +501,8 @@ def main() -> None:
         return
 
     if args.stride > 1:
-        df = df[df["hist_back"] % args.stride == 0]
+        anchor = int((runs.get("last") or {}).get("hist_from", 0))
+        df = df[(anchor - df["hist_back"]) % args.stride == 0]
 
     print(f"Матриц в базе: {matrices}, маркеров в словаре: {markers}")
     print(
@@ -662,26 +556,17 @@ def main() -> None:
         else:
             print(deep.to_string(index=False))
 
-    print(f"\n== Hold-out: train hist_back <= {args.split_hist} ==")
-    holdout = holdout_table(df, args.split_hist, args.min_matrices, args.holdout_top)
-    if holdout.empty:
-        print("Нет данных для hold-out")
-    else:
-        print(holdout.to_string(index=False))
-
-    print("\n== Кросс-ордерная проверка ==")
-    cross = cross_order_table(df, args.min_matrices, args.cross_order_top)
-    if cross.empty:
-        print("Нет данных для кросс-ордерной проверки")
-    else:
-        print(cross.to_string(index=False))
-
-    print("\n== Устойчивость к sorted / deep_mode ==")
-    robust = robustness_table(df, args.min_matrices, args.top)
-    if robust.empty:
-        print("Нет данных по вариантам")
-    else:
-        print(robust.to_string(index=False))
+    for column, title in (
+        ("pair_role", "Роль в паре маркеров"),
+        ("deep_parity", "Чётность глубины"),
+        ("step_class", "Класс длины ступени"),
+    ):
+        print(f"\n== {title} ==")
+        split = split_table(df, column, args.min_matrices, top=3)
+        if split.empty:
+            print("Нет данных под порог")
+        else:
+            print(split.to_string(index=False))
 
 
 if __name__ == "__main__":

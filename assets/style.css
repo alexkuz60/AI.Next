@@ -30,6 +30,10 @@ html, body, #_dash-app-content {
     z-index: 5;
 }
 
+#id-matrix .nsewdrag[data-subplot="x2y2"] {
+    cursor: crosshair !important;
+}
+
 .js-plotly-plot {
     position: relative;
 }

@@ -45,7 +45,7 @@ def compute_core(
     track_num: int,
     deep_mode: int,
     calc_f: bool = False,
-    marker_resolver: Callable[[np.ndarray], lc.MarkerRef] | None = None,
+    marker_resolver: Callable[[lc.MarkerKey], lc.MarkerRef] | None = None,
     with_fft: bool = True,
 ) -> CoreResult:
     """Compute all numeric data for one matrix window (no Plotly figures).
@@ -253,6 +253,8 @@ def build_matrix_figure(
         raise ValueError("Нет данных для построения графика")
     deep = max(0, min(int(deep), len(core.levels_fft) - 1))
     track_num = max(0, min(core.track_num, len(core.tracks_points) - 1))
+    zones = core.leaps_zones[track_num]
+    zone_labels = lc.zone_marker_labels(core.marker_occurrences, track_num, len(zones))
 
     return lg.createCombinedSubplot(
         core.matrix_h,
@@ -264,12 +266,13 @@ def build_matrix_figure(
         core.levels_fft,
         core.diff_waves,
         core.matrix_levels,
-        core.leaps_zones[track_num],
+        zones,
         subplots_balance,
         deep,
         core.deep_mode,
         uirevision,
         selected_cells,
+        zone_labels=zone_labels,
     )
 
 

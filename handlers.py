@@ -142,6 +142,12 @@ def _layout_patch(balance: float, collapsed: Sequence[str] = ()) -> Patch:
     return patch
 
 
+def _zone_labels(core: pipeline.CoreResult, track_num: int) -> list[str]:
+    """Marker names of all transition zones of the track."""
+    zones = core.leaps_zones[track_num]
+    return lc.zone_marker_labels(core.marker_occurrences, track_num, len(zones))
+
+
 def _track_patch(
     core: pipeline.CoreResult,
     deep: int,
@@ -164,6 +170,7 @@ def _track_patch(
         core.deep_mode,
         bottom[1],
         selected_cells,
+        zone_labels=_zone_labels(core, track_num),
     )
     patch["layout"]["shapes"] = shapes
     patch["layout"]["annotations"] = annotations
@@ -195,6 +202,7 @@ def _deep_patch(
         core.deep_mode,
         bottom[1],
         selected_cells,
+        zone_labels=_zone_labels(core, track_num),
     )
     patch["layout"]["shapes"] = shapes
     patch["layout"]["annotations"] = annotations
@@ -293,6 +301,7 @@ def _cell_patch(
         core.deep_mode,
         bottom[1],
         cells,
+        zone_labels=_zone_labels(core, track_num),
     )
     patch["layout"]["shapes"] = shapes
     patch["layout"]["annotations"] = annotations
@@ -975,7 +984,6 @@ def handle_history(
     order_value: str | None,
     min_matrices: int | None,
     bucket: int = 100,
-    split_hist: int = 500,
     cache: HistoryCache | None = None,
 ) -> list:
     """Build the aggregated history tab from the marker database.
@@ -986,7 +994,7 @@ def handle_history(
         return [dmc.Alert("Хранилище маркеров недоступно", color="red")]
 
     threshold = max(1, int(min_matrices or 1))
-    key = (str(order_value), threshold, int(bucket), int(split_hist))
+    key = (str(order_value), threshold, int(bucket))
     if cache is not None:
         cached = cache.get(key)
         if cached is not None:
@@ -1029,26 +1037,10 @@ def handle_history(
         "winner_share",
         "expected_share",
         "excess",
-        "q_value",
     ]
     display = table.head(40)[columns] if not table.empty else pd.DataFrame(columns=columns)
     freq_df = am.freq_table(df, 1) if not df.empty else pd.DataFrame()
     combo_df = am.freq_combo_table(df) if not df.empty else pd.DataFrame()
-    holdout_df = (
-        am.holdout_table(df, split_hist, threshold, 15)
-        if not df.empty
-        else pd.DataFrame()
-    )
-    cross_df = (
-        am.cross_order_table(df, threshold, 5)
-        if not df.empty
-        else pd.DataFrame()
-    )
-    robust_df = (
-        am.robustness_table(df, threshold, 15)
-        if not df.empty
-        else pd.DataFrame()
-    )
     children = historyContent(
         summary,
         display,
@@ -1057,9 +1049,6 @@ def handle_history(
         freq_df=freq_df,
         combo_df=combo_df,
         deep_df=deep_df,
-        holdout_df=holdout_df,
-        cross_df=cross_df,
-        robust_df=robust_df,
         runs_df=marker_store.runs_table(20),
     )
     if cache is not None:
