@@ -491,6 +491,33 @@ def test_cli_clear_then_collects(
     store.close()
 
 
+def test_clusters_roundtrip(tmp_path, csv_4x20: np.ndarray) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 6, 1, 200, store)
+    frame = pd.DataFrame(
+        [
+            {
+                "family_key": "S|M|M|S|S|S|p1",
+                "order_index": 0,
+                "onset_hist_back": 5,
+                "end_hist_back": 3,
+                "duration": 3,
+                "amplitude_pp": 42.5,
+                "decay": "return",
+                "matrix_id": 1,
+            }
+        ]
+    )
+    assert store.save_clusters(frame) == 1
+    assert store.count_clusters() == 1
+    table = store.clusters_table()
+    assert table.iloc[0]["family_key"] == "S|M|M|S|S|S|p1"
+    assert table.iloc[0]["order_num"] == 1
+    store.clear_all()
+    assert store.count_clusters() == 0
+    store.close()
+
+
 def test_clear_all(tmp_path, csv_4x20: np.ndarray) -> None:
     store = MarkerStore(tmp_path / "markers.db")
     collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 3, 1, 200, store)

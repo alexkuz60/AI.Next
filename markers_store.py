@@ -28,7 +28,7 @@ PROGNOSIS_COLUMNS = (
     "display_class",
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -136,6 +136,25 @@ CREATE TABLE IF NOT EXISTS prognosis_v2 (
 
 CREATE INDEX IF NOT EXISTS idx_prognosis_v2_window
     ON prognosis_v2(archive, archive_hash, matrix_size, sorted, hist_back);
+
+CREATE TABLE IF NOT EXISTS clusters (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER REFERENCES runs(id),
+    family_key TEXT NOT NULL,
+    order_index INTEGER NOT NULL,
+    onset_hist_back INTEGER NOT NULL,
+    end_hist_back INTEGER NOT NULL,
+    duration INTEGER NOT NULL,
+    amplitude_pp REAL NOT NULL,
+    decay TEXT NOT NULL DEFAULT '',
+    matrix_id INTEGER REFERENCES matrices(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_clusters_family
+    ON clusters(family_key);
+CREATE INDEX IF NOT EXISTS idx_clusters_order
+    ON clusters(order_index, onset_hist_back);
 """
 
 
@@ -178,6 +197,7 @@ class MarkerStore:
             return
         self._conn.execute("PRAGMA foreign_keys = OFF")
         for table in (
+            "clusters",
             "matrix_markers",
             "matrix_tracks",
             "matrices",
@@ -505,8 +525,64 @@ class MarkerStore:
             self._conn.execute("DELETE FROM markers")
             self._conn.execute("DELETE FROM runs")
             self._conn.execute("DELETE FROM prognosis_v2")
+            self._conn.execute("DELETE FROM clusters")
             self._conn.commit()
             self._cache.clear()
+
+    def save_clusters(self, clusters: pd.DataFrame, run_id: int | None = None) -> int:
+        """Replace stored clusters with the given detection result."""
+        with self._lock:
+            self._conn.execute("DELETE FROM clusters")
+            if clusters is None or clusters.empty:
+                self._conn.commit()
+                return 0
+            rows = [
+                (
+                    None if run_id is None else int(run_id),
+                    str(row.family_key),
+                    int(row.order_index),
+                    int(row.onset_hist_back),
+                    int(row.end_hist_back),
+                    int(row.duration),
+                    float(row.amplitude_pp),
+                    str(row.decay),
+                    int(row.matrix_id),
+                )
+                for row in clusters.itertuples(index=False)
+            ]
+            self._conn.executemany(
+                """
+                INSERT INTO clusters
+                    (run_id, family_key, order_index, onset_hist_back,
+                     end_hist_back, duration, amplitude_pp, decay, matrix_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            self._conn.commit()
+            return len(rows)
+
+    def clusters_table(self, limit: int = 200) -> pd.DataFrame:
+        """Return stored clusters, newest onset first."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, family_key, order_index + 1 AS order_num,
+                       onset_hist_back, end_hist_back, duration, amplitude_pp,
+                       decay, matrix_id
+                FROM clusters
+                ORDER BY order_index, onset_hist_back DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+        return pd.DataFrame([dict(row) for row in rows])
+
+    def count_clusters(self) -> int:
+        """Return the number of stored clusters."""
+        with self._lock:
+            row = self._conn.execute("SELECT COUNT(*) FROM clusters").fetchone()
+        return int(row[0])
 
     def save_prognosis(
         self,

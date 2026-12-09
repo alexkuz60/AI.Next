@@ -45,6 +45,11 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         help="фильтр по размеру окна матрицы",
     )
+    parser.add_argument(
+        "--clusters",
+        action="store_true",
+        help="найти кластеры благоприятности и сохранить их в базу",
+    )
     return parser.parse_args()
 
 
@@ -567,6 +572,21 @@ def main() -> None:
             print("Нет данных под порог")
         else:
             print(split.to_string(index=False))
+
+    if args.clusters:
+        import clusters as cl
+
+        with MarkerStore(args.db) as cluster_store:
+            families = cl.marker_families(cluster_store)
+            found = cl.detect_clusters(df, families)
+            saved = cluster_store.save_clusters(found)
+        print(f"\n== Кластеры благоприятности: найдено {saved} ==")
+        if found.empty:
+            print("Кластеров нет")
+        else:
+            print(found.head(args.top).to_string(index=False))
+            print("\n== Семьи ==")
+            print(cl.family_summary(found).head(args.top).to_string(index=False))
 
 
 if __name__ == "__main__":
