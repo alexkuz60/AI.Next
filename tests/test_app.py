@@ -6,7 +6,7 @@ import app_next
 def test_app_created() -> None:
     assert app_next.app is not None
     assert app_next.app.layout is not None
-    assert len(app_next.app.callback_map) == 19
+    assert len(app_next.app.callback_map) == 21
 
 
 def test_server_exists() -> None:

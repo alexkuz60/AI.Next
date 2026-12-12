@@ -107,3 +107,18 @@ def test_history_content_tables_are_collapsible() -> None:
     assert accordion.multiple is True
     assert accordion.value == ["markers", "Победители по признаку частотности"]
     assert [item.value for item in accordion.children] == accordion.value
+
+
+def test_history_content_includes_dynamics_section() -> None:
+    dynamics = pd.DataFrame(
+        [{"run": 1, "order": 1, "W": 240, "cov2": 0.25}]
+    )
+    children = historyContent(
+        {"matrices": 0},
+        pd.DataFrame(),
+        go.Figure(),
+        go.Figure(),
+        dynamics_df=dynamics,
+    )
+    values = [item.value for item in children[-1].children]
+    assert "Динамика: multi-scale" in values

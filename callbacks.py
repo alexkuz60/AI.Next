@@ -15,11 +15,13 @@ from handlers import (
     handle_close_3d,
     handle_collect,
     handle_diff_mode,
+    handle_hints,
     handle_history,
     handle_prognosis,
     handle_recalc,
     handle_toggle_drawer,
     handle_toggle_section,
+    handle_track_options,
     handle_upload,
     outputs,
     sync_chance_methods,
@@ -41,11 +43,13 @@ __all__ = [
     "handle_close_3d",
     "handle_collect",
     "handle_diff_mode",
+    "handle_hints",
     "handle_history",
     "handle_prognosis",
     "handle_recalc",
     "handle_toggle_drawer",
     "handle_toggle_section",
+    "handle_track_options",
     "handle_upload",
     "outputs",
     "register_callbacks",
@@ -206,7 +210,9 @@ def register_callbacks(
         Output("id-error", "style", allow_duplicate=True),
         Output("id-file-props-store", "data", allow_duplicate=True),
         Output("id-cell-store", "data", allow_duplicate=True),
+        Output("id-chances-gate-store", "data", allow_duplicate=True),
         Input("id-but-recalc", "n_clicks"),
+        Input("id-but-reset-off", "n_clicks"),
         Input("id-order-select", "value"),
         Input("id-hist-back", "value"),
         Input("id-matrix-size", "value"),
@@ -219,10 +225,12 @@ def register_callbacks(
         State("id-cell-store", "data"),
         State("id-chances-methods", "value"),
         State("id-chances-all-orders", "checked"),
+        State("id-chances-gate-store", "data"),
         prevent_initial_call=True,
     )
     def recalc_matrix(
         n_clicks,
+        reset_clicks,
         sel_order,
         hist_back,
         m_size,
@@ -235,7 +243,9 @@ def register_callbacks(
         selected_cells,
         methods,
         all_orders,
+        gate_state,
     ):
+        gate_state = gate_state or {}
         return handle_recalc(
             ctx.triggered_id,
             n_clicks,
@@ -255,6 +265,8 @@ def register_callbacks(
             methods,
             bool(all_orders),
             chances_cache,
+            gate=gate_state.get("gate"),
+            off_tracks=gate_state.get("off") or (),
         )
 
     @app.callback(
@@ -310,16 +322,28 @@ def register_callbacks(
             gate=gate_state.get("gate"),
             dim_below=bool(gate_state.get("dim")),
             show_bands=show_bands is not False,
+            off_tracks=gate_state.get("off") or (),
         )
 
     @app.callback(
         Output("id-chances-gate-store", "data"),
-        Input("id-chances", "clickData"),
+        Input("id-chances-click-store", "data"),
         State("id-chances-gate-store", "data"),
         prevent_initial_call=True,
     )
     def chances_gate(click_data, current):
         return handle_chances_gate(click_data, current)
+
+    @app.callback(
+        Output("id-track-select", "data", allow_duplicate=True),
+        Input("id-chances-gate-store", "data"),
+        State("id-file-props-store", "data"),
+        State("id-hist-back", "value"),
+        State("id-order-select", "value"),
+        prevent_initial_call=True,
+    )
+    def sync_track_options(gate_state, file_props, hist_back, sel_order):
+        return handle_track_options(gate_state, file_props, hist_back, sel_order, store)
 
     @app.callback(
         Output("id-prognosis", "figure"),
@@ -494,6 +518,32 @@ def register_callbacks(
             ),
             no_update,
             no_update,
+        )
+
+    @app.callback(
+        Output("id-hints", "children"),
+        Input("id-calc-store", "data"),
+        State("id-file-props-store", "data"),
+        State("id-order-select", "value"),
+        State("id-hist-back", "value"),
+        State("id-matrix-size", "value"),
+    )
+    def update_hints(
+        calc_store,
+        file_props,
+        sel_order,
+        hist_back,
+        matrix_size,
+    ):
+        return handle_hints(
+            calc_store,
+            file_props,
+            sel_order,
+            hist_back,
+            matrix_size,
+            calc_cache,
+            store,
+            marker_store,
         )
 
     @app.callback(

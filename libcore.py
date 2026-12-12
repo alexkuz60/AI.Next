@@ -375,6 +375,25 @@ def zone_marker_labels(
     return [",".join(zone_names) if zone_names else "—" for zone_names in names]
 
 
+def positive_top_tracks(
+    chances: Sequence[float],
+    top_k: int,
+) -> tuple[set[int], int]:
+    """Return 1-based tracks with positive chance and the comochek size.
+
+    ``top_k`` is a budget, not a promise: if fewer than ``top_k`` tracks have
+    a positive chance, only those tracks are returned.  Zero-chance tracks are
+    never added to fill the budget.  Ties are broken by track number ascending.
+    """
+    values = np.asarray(chances, dtype=float)
+    if values.size == 0:
+        return set(), 0
+    order = np.argsort(-values, kind="stable")
+    positive = order[values[order] > 0]
+    top = positive[: max(0, int(top_k))]
+    return {int(index) + 1 for index in top}, int(positive.size)
+
+
 def chancesToPercentes(chances: list[float]) -> np.ndarray:
     """Convert raw chance scores to percentages that sum to exactly 100."""
     arr_chances = np.array(chances, dtype=float)

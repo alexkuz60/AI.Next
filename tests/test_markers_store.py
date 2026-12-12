@@ -56,6 +56,164 @@ def test_schema_version_resets_old_database(tmp_path) -> None:
     store.close()
 
 
+def test_schema_v4_has_dynamics_tables(tmp_path) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    assert store._conn.execute("PRAGMA user_version").fetchone()[0] == 4
+    names = {
+        str(row[0])
+        for row in store._conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+    assert {
+        "matrix_state",
+        "targets",
+        "mutations",
+        "zones",
+        "anchors",
+        "feature_catalog",
+    } <= names
+    counts = store.dynamics_counts()
+    assert counts["matrix_state"] == 0
+    assert counts["feature_catalog"] >= 18
+    store.close()
+
+
+def test_save_dynamics_rows_and_targets(tmp_path) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    run_id = store.start_run(
+        archive="4x20.csv",
+        archive_hash="abc",
+        order_index=0,
+        hist_from=1,
+        hist_to=10,
+        matrix_size=240,
+        max_nums=20,
+        orders=4,
+        window_policy="dense",
+        feature_version="1.0",
+        params_json='{"W": 240}',
+    )
+    run = store.runs_table(1).iloc[0]
+    assert run["window_policy"] == "dense"
+    assert run["feature_version"] == "1.0"
+    assert run["params_json"] == '{"W": 240}'
+    state = {
+        "order_index": 0,
+        "hist_back": 7,
+        "matrix_size": 240,
+        "entropy": 2.5,
+        "herfindahl": 0.1,
+        "top1_share": 0.2,
+        "top3_share": 0.5,
+        "top5_share": 0.7,
+        "comochek_size": 12,
+        "leader_gap": 0.03,
+        "tie_flag": 1,
+        "jaccard_1": 0.8,
+        "jaccard_3": 0.5,
+        "family_entropy": 1.2,
+        "top_family_share": 0.3,
+        "new_family_rate": 0.1,
+        "wave_ac1": 0.9,
+        "wave_smoothness": 0.4,
+        "mutation_age": 3,
+        "mutation_rate_m": 1.5,
+        "relative_order_m": 0.75,
+        "state_hash": "state-7",
+        "chances": np.array([0.2, 0.8], dtype=np.float32),
+    }
+    assert store.save_matrix_states(run_id, [state]) == 1
+    state["entropy"] = 2.0
+    assert store.save_matrix_states(run_id, [state]) == 1
+    loaded = store.load_matrix_states(run_id)
+    assert store.count_matrix_states(run_id) == 1
+    assert loaded.loc[0, "entropy"] == 2.0
+    assert loaded.loc[0, "comochek_size"] == 12
+    assert isinstance(loaded.loc[0, "chances"], bytes)
+
+    assert store.save_targets(
+        run_id,
+        [
+            {"order_index": 0, "hist_back": 7, "horizon": 1, "winner_track": 5},
+            {"order_index": 0, "hist_back": 7, "horizon": 2, "winner_track": 8},
+        ],
+    ) == 2
+    assert store.save_mutations(
+        run_id,
+        [
+            {
+                "order_index": 0,
+                "hist_back": 7,
+                "feature": "entropy",
+                "delta": 0.4,
+                "method": "mean_shift",
+                "version": "1.0",
+            }
+        ],
+    ) == 1
+    assert store.save_zones(
+        run_id,
+        [
+            {
+                "order_index": 0,
+                "entry_hist_back": 10,
+                "exit_hist_back": 7,
+                "duration": 4,
+                "amplitude": 0.8,
+                "threshold": 0.7,
+                "min_duration": 3,
+            }
+        ],
+    ) == 1
+    assert store.save_anchors(
+        run_id,
+        [{"order_index": 0, "hist_back": 7, "reason": "test"}],
+    ) == 1
+    counts = store.dynamics_counts()
+    assert counts["targets"] == 2
+    assert counts["mutations"] == 1
+    assert counts["zones"] == 1
+    assert counts["anchors"] == 1
+    assert len(store.load_targets(run_id)) == 2
+    assert len(store.load_mutations(run_id)) == 1
+    assert len(store.load_zones(run_id)) == 1
+
+    store.clear_all()
+    counts = store.dynamics_counts()
+    assert counts["matrix_state"] == 0
+    assert counts["targets"] == 0
+    assert counts["mutations"] == 0
+    assert counts["zones"] == 0
+    assert counts["anchors"] == 0
+    assert counts["feature_catalog"] >= 18
+    store.close()
+
+
+def test_clear_orphan_markers_keeps_matrix_markers(tmp_path, csv_4x20: np.ndarray) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    core = pipeline.compute_core(
+        csv_4x20[1:201, 0], 200, 20, 0, 0, marker_resolver=store.resolve
+    )
+    store.save_core(
+        core,
+        archive="4x20.csv",
+        archive_hash=archive_digest(csv_4x20),
+        order_index=0,
+        hist_back=1,
+        win_track=ld.winnerTrack(csv_4x20, 1, 0),
+    )
+    referenced = store.count_markers()
+    store.resolve(lc.marker_key([8, 12, 9], [-8, -12, -9], 3))
+    assert store.count_markers() == referenced + 1
+
+    removed = store.clear_orphan_markers()
+
+    assert removed == 1
+    assert store.count_markers() == referenced
+    store.close()
+
+
 def test_save_core_links_markers_and_is_idempotent(tmp_path, csv_4x20: np.ndarray) -> None:
     store = MarkerStore(tmp_path / "markers.db")
     core = pipeline.compute_core(
@@ -211,6 +369,48 @@ def test_history_cache_reuses_result(tmp_path, csv_4x20: np.ndarray) -> None:
     second = callbacks.handle_history(store, "all", 1, cache=cache)
     assert first is second
     assert len(cache) == 1
+    store.close()
+
+
+def test_history_cache_invalidated_by_new_matrix(
+    tmp_path, csv_4x20: np.ndarray
+) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    cache = HistoryCache()
+    for hist_back in (1, 2):
+        core = pipeline.compute_core(
+            csv_4x20[hist_back : hist_back + 200, 0],
+            200,
+            20,
+            0,
+            0,
+            marker_resolver=store.resolve,
+        )
+        store.save_core(
+            core,
+            archive="4x20.csv",
+            archive_hash=archive_digest(csv_4x20),
+            order_index=0,
+            hist_back=hist_back,
+            win_track=ld.winnerTrack(csv_4x20, hist_back, 0),
+        )
+    first = callbacks.handle_history(store, "all", 1, cache=cache)
+    second = callbacks.handle_history(store, "all", 1, cache=cache)
+    assert first is second
+    core = pipeline.compute_core(
+        csv_4x20[3:203, 0], 200, 20, 0, 0, marker_resolver=store.resolve
+    )
+    store.save_core(
+        core,
+        archive="4x20.csv",
+        archive_hash=archive_digest(csv_4x20),
+        order_index=0,
+        hist_back=3,
+        win_track=ld.winnerTrack(csv_4x20, 3, 0),
+    )
+    third = callbacks.handle_history(store, "all", 1, cache=cache)
+    assert third is not first
+    assert store.count_matrices() == 3
     store.close()
 
 

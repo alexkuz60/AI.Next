@@ -17,6 +17,37 @@ def test_calc_all_tracks_shapes_and_values() -> None:
     assert cumulative[-1].tolist() == [2, 1, 1]
 
 
+def test_calc_all_tracks_off_tracks_zero_columns() -> None:
+    order_data = np.array([1, 2, 1, 3])
+    mark, cumulative = ld.calcAllTracks(order_data, 4, 3, off_tracks=[2])
+    assert mark[:, 1].tolist() == [0, 0, 0, 0]
+    assert cumulative[-1].tolist() == [2, 0, 1]
+
+
+def test_active_tracks_mask_ignores_out_of_range() -> None:
+    assert ld.active_tracks(4, [2, 9]).tolist() == [True, False, True, True]
+    assert ld.active_tracks(3).tolist() == [True, True, True]
+
+
+def test_set_track_list_disables_off_tracks() -> None:
+    data = ld.setTrackList(0, 4, 0, 2, off_tracks=[2, 9])
+    assert [item["disabled"] for item in data] == [False, True, False, False]
+    assert data[1]["label"] == f"{ld.WIN_TRACK_ICON} Track 2"
+    assert ld.setTrackList(0, 3, 0)[0]["disabled"] is False
+
+
+def test_local_maxima_skips_off_tracks() -> None:
+    sum_tracks = np.array([[0, 0, 1, 2], [0, 0, 1, 2]])
+    assert ld.local_maxima(sum_tracks, 0, 11) == [(1, 0), (0, 0)]
+    assert ld.local_maxima(sum_tracks, 0, 11, off_tracks=[1]) == []
+
+
+def test_homo_prognosis_skips_off_tracks() -> None:
+    sum_tracks = np.array([[0, 0, 1], [0, 0, 2]])
+    assert ld.homoPrognosis(sum_tracks, [[0, 0]]) == [0.5, 0.5, 0.0]
+    assert ld.homoPrognosis(sum_tracks, [[0, 0]], off_tracks=[2, 3]) == [1.0, 0.0, 0.0]
+
+
 def test_calc_all_tracks_rejects_short_window() -> None:
     with pytest.raises(ValueError, match="Длина окна"):
         ld.calcAllTracks(np.array([1, 2, 3]), 5, 20)
@@ -228,8 +259,31 @@ def test_local_maxima_pick_last_bumps() -> None:
             [1, 1, 1, 3],
         ]
     )
-    assert ld.local_maxima(sum_tracks, parity=0, count=11) == [(2, 1), (1, 1), (0, 0)]
-    assert ld.local_maxima(sum_tracks, parity=0, count=2) == [(2, 1), (1, 1)]
+    assert ld.local_maxima(sum_tracks, parity=None, count=11) == [
+        (2, 1),
+        (1, 1),
+        (0, 0),
+    ]
+    assert ld.local_maxima(sum_tracks, parity=None, count=2) == [
+        (2, 1),
+        (1, 1),
+    ]
+    assert ld.local_maxima(sum_tracks, parity=0, count=11) == [(0, 0)]
+    assert ld.local_maxima(sum_tracks, parity=1, count=11) == [
+        (2, 1),
+        (1, 1),
+    ]
+
+
+def test_local_maxima_filters_depth_parity_not_track_parity() -> None:
+    sum_tracks = np.array(
+        [
+            [0, 0, 1, 1],
+            [0, 1, 1, 2],
+        ]
+    )
+    assert ld.local_maxima(sum_tracks, parity=0, count=11) == []
+    assert ld.local_maxima(sum_tracks, parity=1, count=11) == [(1, 1)]
 
 
 def test_homo_chances_sum_to_one() -> None:
@@ -240,10 +294,13 @@ def test_homo_chances_sum_to_one() -> None:
             [1, 1, 1, 3],
         ]
     )
-    chances = ld.homo_chances(sum_tracks, parity=0, count=2)
+    chances = ld.homo_chances(sum_tracks, parity=None, count=2)
     assert len(chances) == 4
     assert abs(sum(chances) - 1.0) < 1e-12
     assert chances[3] == 0.0
+
+    even = ld.homo_chances(sum_tracks, parity=0, count=2)
+    assert even == [0.25, 0.25, 0.25, 0.25]
 
 
 def test_match_prognosis_marks_every_zone() -> None:

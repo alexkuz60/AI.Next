@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -28,7 +28,7 @@ PROGNOSIS_COLUMNS = (
     "display_class",
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 BULK_INDEXES = (
     "idx_matrix_markers_marker",
@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
     archive TEXT NOT NULL,
     archive_hash TEXT NOT NULL DEFAULT '',
+    display_name TEXT NOT NULL DEFAULT '',
     order_index INTEGER NOT NULL,
     hist_from INTEGER NOT NULL,
     hist_to INTEGER NOT NULL,
@@ -51,6 +52,9 @@ CREATE TABLE IF NOT EXISTS runs (
     orders INTEGER NOT NULL DEFAULT 0,
     sorted INTEGER NOT NULL DEFAULT 0,
     deep_mode INTEGER NOT NULL DEFAULT 0,
+    window_policy TEXT NOT NULL DEFAULT 'package',
+    feature_version TEXT NOT NULL DEFAULT '',
+    params_json TEXT NOT NULL DEFAULT '{}',
     matrices_saved INTEGER NOT NULL DEFAULT 0,
     duration_sec REAL NOT NULL DEFAULT 0,
     started_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -162,6 +166,118 @@ CREATE INDEX IF NOT EXISTS idx_clusters_family
     ON clusters(family_key);
 CREATE INDEX IF NOT EXISTS idx_clusters_order
     ON clusters(order_index, onset_hist_back);
+
+-- ── v4: плотный ряд признаков и результаты динамики ───────────────────────
+
+CREATE TABLE IF NOT EXISTS matrix_state (
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    hist_back INTEGER NOT NULL,
+    matrix_size INTEGER NOT NULL,
+    entropy REAL,
+    herfindahl REAL,
+    top1_share REAL,
+    top3_share REAL,
+    top5_share REAL,
+    comochek_size INTEGER NOT NULL DEFAULT 0,
+    leader_gap REAL,
+    tie_flag INTEGER NOT NULL DEFAULT 0,
+    jaccard_1 REAL,
+    jaccard_3 REAL,
+    family_entropy REAL,
+    top_family_share REAL,
+    new_family_rate REAL,
+    wave_ac1 REAL,
+    wave_smoothness REAL,
+    mutation_age INTEGER,
+    mutation_rate_m REAL,
+    relative_order_m REAL,
+    state_hash TEXT NOT NULL,
+    chances BLOB,
+    PRIMARY KEY (run_id, order_index, hist_back, matrix_size)
+);
+
+CREATE INDEX IF NOT EXISTS idx_matrix_state_order_x
+    ON matrix_state(run_id, order_index, hist_back);
+
+CREATE TABLE IF NOT EXISTS targets (
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    hist_back INTEGER NOT NULL,
+    horizon INTEGER NOT NULL,
+    winner_track INTEGER NOT NULL,
+    PRIMARY KEY (run_id, order_index, hist_back, horizon)
+);
+
+CREATE INDEX IF NOT EXISTS idx_targets_order_x
+    ON targets(run_id, order_index, hist_back);
+
+CREATE TABLE IF NOT EXISTS mutations (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    hist_back INTEGER NOT NULL,
+    feature TEXT NOT NULL,
+    delta REAL NOT NULL,
+    method TEXT NOT NULL,
+    version TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_mutations_order_x
+    ON mutations(run_id, order_index, hist_back);
+
+CREATE TABLE IF NOT EXISTS zones (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    entry_hist_back INTEGER NOT NULL,
+    exit_hist_back INTEGER,
+    duration INTEGER NOT NULL,
+    amplitude REAL,
+    threshold REAL NOT NULL,
+    min_duration INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_zones_order_x
+    ON zones(run_id, order_index, entry_hist_back);
+
+CREATE TABLE IF NOT EXISTS anchors (
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    hist_back INTEGER NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (run_id, order_index, hist_back)
+);
+
+CREATE INDEX IF NOT EXISTS idx_anchors_order_x
+    ON anchors(run_id, order_index, hist_back);
+
+CREATE TABLE IF NOT EXISTS feature_catalog (
+    name TEXT PRIMARY KEY,
+    formula TEXT NOT NULL,
+    version TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT ''
+);
+
+INSERT OR IGNORE INTO feature_catalog(name, formula, version, unit) VALUES
+    ('entropy', 'negative sum p*log(p) / log(K)', '1.0', 'nats'),
+    ('herfindahl', 'sum p^2', '1.0', 'share'),
+    ('top1_share', 'sum of the largest score', '1.0', 'share'),
+    ('top3_share', 'sum of three largest scores', '1.0', 'share'),
+    ('top5_share', 'sum of five largest scores', '1.0', 'share'),
+    ('comochek_size', 'count of tracks with score > 0', '1.0', 'tracks'),
+    ('leader_gap', 'top positive score minus best distinct positive score', '1.0', 'score'),
+    ('tie_flag', 'top positive score is shared by at least two tracks', '1.0', 'bool'),
+    ('jaccard_1', 'Jaccard of positive top sets at x and x-1', '1.0', 'share'),
+    ('jaccard_3', 'Jaccard of positive top sets at x and x-3', '1.0', 'share'),
+    ('family_entropy', 'entropy of family shares', '1.0', 'nats'),
+    ('top_family_share', 'largest family share', '1.0', 'share'),
+    ('new_family_rate', 'new families in the last ten origins', '1.0', 'share'),
+    ('wave_ac1', 'autocorrelation of the level wave at lag one', '1.0', 'coefficient'),
+    ('wave_smoothness', 'mean absolute second difference of the level wave', '1.0', 'score'),
+    ('mutation_age', 'origins since the last detected mutation', '1.0', 'origins'),
+    ('mutation_rate_m', 'mutations per hundred origins in the last M', '1.0', 'rate'),
+    ('relative_order_m', 'percentile of current orderliness among the last M mutations', '1.0', 'percentile');
 """
 
 
@@ -192,6 +308,21 @@ class MarkerStore:
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             self._conn.commit()
         self._cache: dict[bytes, lc.MarkerRef] = {}
+        self._revision = 0
+
+    @property
+    def revision(self) -> int:
+        """Monotonic token bumped on every write that changes history.
+
+        Cached History bodies include this token, so a new matrix, cluster or
+        database wipe invalidates them without callers remembering to clear
+        the cache manually.
+        """
+        with self._lock:
+            return self._revision
+
+    def _bump_revision(self) -> None:
+        self._revision += 1
 
     def _reset_if_outdated(self) -> None:
         """Drop every table when the file was written by another schema version.
@@ -204,6 +335,12 @@ class MarkerStore:
             return
         self._conn.execute("PRAGMA foreign_keys = OFF")
         for table in (
+            "matrix_state",
+            "targets",
+            "mutations",
+            "zones",
+            "anchors",
+            "feature_catalog",
             "clusters",
             "matrix_markers",
             "matrix_tracks",
@@ -394,6 +531,7 @@ class MarkerStore:
                 [(matrix_id, *values) for values in track_rows],
             )
             self._conn.commit()
+            self._bump_revision()
         return matrix_id
 
     def save_core(
@@ -575,6 +713,7 @@ class MarkerStore:
                     ],
                 )
                 self._conn.commit()
+                self._bump_revision()
             except Exception:
                 self._conn.rollback()
                 raise
@@ -622,19 +761,26 @@ class MarkerStore:
         sorted_flag: bool = False,
         deep_mode: int = 0,
         stride: int = 1,
+        display_name: str | None = None,
+        window_policy: str = "package",
+        feature_version: str = "",
+        params_json: str = "{}",
     ) -> int:
         """Open a collection run and return its id."""
         with self._lock:
             cursor = self._conn.execute(
                 """
                 INSERT INTO runs
-                    (archive, archive_hash, order_index, hist_from, hist_to,
-                     matrix_size, max_nums, orders, sorted, deep_mode, stride)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (archive, archive_hash, display_name, order_index,
+                     hist_from, hist_to, matrix_size, max_nums, orders,
+                     sorted, deep_mode, stride, window_policy, feature_version,
+                     params_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     archive,
                     archive_hash,
+                    display_name or archive,
                     int(order_index),
                     int(hist_from),
                     int(hist_to),
@@ -644,6 +790,9 @@ class MarkerStore:
                     int(bool(sorted_flag)),
                     int(deep_mode),
                     int(stride),
+                    str(window_policy),
+                    str(feature_version),
+                    str(params_json),
                 ),
             )
             self._conn.commit()
@@ -691,10 +840,11 @@ class MarkerStore:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT id, archive, order_index + 1 AS order_num,
-                       hist_from, hist_to, matrix_size, sorted, deep_mode,
-                       stride,
-                       matrices_saved, duration_sec, started_at, finished_at
+                SELECT id, archive, display_name, order_index + 1 AS order_num,
+                       hist_from, hist_to, matrix_size, max_nums, orders,
+                       sorted, deep_mode, stride, window_policy,
+                       feature_version, params_json, matrices_saved,
+                       duration_sec, started_at, finished_at
                 FROM runs
                 ORDER BY id DESC
                 LIMIT ?
@@ -703,9 +853,28 @@ class MarkerStore:
             ).fetchall()
         return pd.DataFrame([dict(row) for row in rows])
 
+    def clear_orphan_markers(self) -> int:
+        """Delete markers that are not referenced by any matrix."""
+        with self._lock:
+            cursor = self._conn.execute(
+                """
+                DELETE FROM markers
+                WHERE id NOT IN (SELECT DISTINCT marker_id FROM matrix_markers)
+                """
+            )
+            self._conn.commit()
+            self._cache.clear()
+            self._bump_revision()
+            return int(cursor.rowcount)
+
     def clear_all(self) -> None:
         """Delete every stored matrix, marker and run."""
         with self._lock:
+            self._conn.execute("DELETE FROM matrix_state")
+            self._conn.execute("DELETE FROM targets")
+            self._conn.execute("DELETE FROM mutations")
+            self._conn.execute("DELETE FROM zones")
+            self._conn.execute("DELETE FROM anchors")
             self._conn.execute("DELETE FROM matrix_markers")
             self._conn.execute("DELETE FROM matrix_tracks")
             self._conn.execute("DELETE FROM matrices")
@@ -715,6 +884,7 @@ class MarkerStore:
             self._conn.execute("DELETE FROM clusters")
             self._conn.commit()
             self._cache.clear()
+            self._bump_revision()
 
     def save_clusters(self, clusters: pd.DataFrame, run_id: int | None = None) -> int:
         """Replace stored clusters with the given detection result."""
@@ -722,6 +892,7 @@ class MarkerStore:
             self._conn.execute("DELETE FROM clusters")
             if clusters is None or clusters.empty:
                 self._conn.commit()
+                self._bump_revision()
                 return 0
             rows = [
                 (
@@ -747,7 +918,402 @@ class MarkerStore:
                 rows,
             )
             self._conn.commit()
+            self._bump_revision()
             return len(rows)
+
+    # ── v4: compact dynamics row ───────────────────────────────────────────
+
+    def save_matrix_states(
+        self,
+        run_id: int,
+        states: Iterable[Mapping[str, object]],
+    ) -> int:
+        """Insert or refresh compact ``matrix_state`` rows for one run.
+
+        The caller provides feature values; this method only validates the
+        key fields and serializes ``chances``.  It never stores a marker
+        dictionary for every x: dense dynamics rows are deliberately compact.
+        """
+        rows = [self._matrix_state_row(int(run_id), state) for state in states]
+        if not rows:
+            return 0
+        with self._lock:
+            self._conn.executemany(
+                """
+                INSERT INTO matrix_state
+                    (run_id, order_index, hist_back, matrix_size, entropy,
+                     herfindahl, top1_share, top3_share, top5_share,
+                     comochek_size, leader_gap, tie_flag, jaccard_1, jaccard_3,
+                     family_entropy, top_family_share, new_family_rate,
+                     wave_ac1, wave_smoothness, mutation_age, mutation_rate_m,
+                     relative_order_m, state_hash, chances)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, order_index, hist_back, matrix_size)
+                DO UPDATE SET
+                    entropy = excluded.entropy,
+                    herfindahl = excluded.herfindahl,
+                    top1_share = excluded.top1_share,
+                    top3_share = excluded.top3_share,
+                    top5_share = excluded.top5_share,
+                    comochek_size = excluded.comochek_size,
+                    leader_gap = excluded.leader_gap,
+                    tie_flag = excluded.tie_flag,
+                    jaccard_1 = excluded.jaccard_1,
+                    jaccard_3 = excluded.jaccard_3,
+                    family_entropy = excluded.family_entropy,
+                    top_family_share = excluded.top_family_share,
+                    new_family_rate = excluded.new_family_rate,
+                    wave_ac1 = excluded.wave_ac1,
+                    wave_smoothness = excluded.wave_smoothness,
+                    mutation_age = excluded.mutation_age,
+                    mutation_rate_m = excluded.mutation_rate_m,
+                    relative_order_m = excluded.relative_order_m,
+                    state_hash = excluded.state_hash,
+                    chances = excluded.chances
+                """,
+                rows,
+            )
+            self._conn.commit()
+            self._bump_revision()
+        return len(rows)
+
+    @staticmethod
+    def _matrix_state_row(
+        run_id: int,
+        state: Mapping[str, object],
+    ) -> tuple:
+        def value(name: str):
+            return state.get(name)
+
+        def optional_float(name: str) -> float | None:
+            raw = value(name)
+            if raw is None:
+                return None
+            try:
+                if pd.isna(raw):
+                    return None
+            except (TypeError, ValueError):
+                pass
+            return float(raw)
+
+        def optional_int(name: str) -> int | None:
+            raw = value(name)
+            if raw is None:
+                return None
+            try:
+                if pd.isna(raw):
+                    return None
+            except (TypeError, ValueError):
+                pass
+            return int(raw)
+
+        chances = value("chances")
+        if isinstance(chances, np.ndarray):
+            chances = np.ascontiguousarray(chances, dtype=np.float32).tobytes()
+        elif isinstance(chances, (list, tuple)):
+            chances = np.asarray(chances, dtype=np.float32).tobytes()
+        elif chances is not None and not isinstance(chances, (bytes, bytearray)):
+            raise ValueError("chances должен быть bytes, list, tuple или ndarray")
+
+        return (
+            int(run_id),
+            int(value("order_index")),
+            int(value("hist_back")),
+            int(value("matrix_size")),
+            optional_float("entropy"),
+            optional_float("herfindahl"),
+            optional_float("top1_share"),
+            optional_float("top3_share"),
+            optional_float("top5_share"),
+            int(value("comochek_size") or 0),
+            optional_float("leader_gap"),
+            int(value("tie_flag") or 0),
+            optional_float("jaccard_1"),
+            optional_float("jaccard_3"),
+            optional_float("family_entropy"),
+            optional_float("top_family_share"),
+            optional_float("new_family_rate"),
+            optional_float("wave_ac1"),
+            optional_float("wave_smoothness"),
+            optional_int("mutation_age"),
+            optional_float("mutation_rate_m"),
+            optional_float("relative_order_m"),
+            str(value("state_hash") or ""),
+            chances,
+        )
+
+    def load_matrix_states(
+        self,
+        run_id: int | None = None,
+        order_index: int | None = None,
+    ) -> pd.DataFrame:
+        """Return compact state rows, ordered by order and history depth."""
+        clauses: list[str] = []
+        params: list[int] = []
+        if run_id is not None:
+            clauses.append("run_id = ?")
+            params.append(int(run_id))
+        if order_index is not None:
+            clauses.append("order_index = ?")
+            params.append(int(order_index))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT * FROM matrix_state
+                {where}
+                ORDER BY order_index, hist_back DESC, matrix_size
+                """,
+                params,
+            ).fetchall()
+        return pd.DataFrame([dict(row) for row in rows])
+
+    def _load_dynamics_rows(
+        self,
+        table: str,
+        run_id: int | None = None,
+        order_index: int | None = None,
+        order_by: str = "order_index, hist_back DESC",
+    ) -> pd.DataFrame:
+        if table not in {"targets", "mutations", "zones", "anchors"}:
+            raise ValueError(f"Неизвестная таблица: {table}")
+        clauses: list[str] = []
+        params: list[int] = []
+        if run_id is not None:
+            clauses.append("run_id = ?")
+            params.append(int(run_id))
+        if order_index is not None:
+            clauses.append("order_index = ?")
+            params.append(int(order_index))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM {table} {where} ORDER BY {order_by}",
+                params,
+            ).fetchall()
+        return pd.DataFrame([dict(row) for row in rows])
+
+    def load_targets(
+        self,
+        run_id: int | None = None,
+        order_index: int | None = None,
+    ) -> pd.DataFrame:
+        """Return evaluation targets (separate from features)."""
+        return self._load_dynamics_rows(
+            "targets", run_id, order_index, "order_index, hist_back DESC, horizon"
+        )
+
+    def load_mutations(
+        self,
+        run_id: int | None = None,
+        order_index: int | None = None,
+    ) -> pd.DataFrame:
+        """Return detected change points."""
+        return self._load_dynamics_rows("mutations", run_id, order_index)
+
+    def load_zones(
+        self,
+        run_id: int | None = None,
+        order_index: int | None = None,
+    ) -> pd.DataFrame:
+        """Return favorable-zone episodes."""
+        return self._load_dynamics_rows(
+            "zones", run_id, order_index, "order_index, entry_hist_back DESC"
+        )
+
+    def count_matrix_states(self, run_id: int | None = None) -> int:
+        """Return the number of compact state rows."""
+        with self._lock:
+            if run_id is None:
+                row = self._conn.execute(
+                    "SELECT COUNT(*) FROM matrix_state"
+                ).fetchone()
+            else:
+                row = self._conn.execute(
+                    "SELECT COUNT(*) FROM matrix_state WHERE run_id = ?",
+                    (int(run_id),),
+                ).fetchone()
+        return int(row[0])
+
+    def save_targets(
+        self,
+        run_id: int,
+        targets: Iterable[Mapping[str, object]],
+    ) -> int:
+        """Insert or refresh evaluation targets, separate from features."""
+        rows = [
+            (
+                int(run_id),
+                int(target["order_index"]),
+                int(target["hist_back"]),
+                int(target["horizon"]),
+                int(target["winner_track"]),
+            )
+            for target in targets
+        ]
+        if not rows:
+            return 0
+        with self._lock:
+            self._conn.executemany(
+                """
+                INSERT INTO targets
+                    (run_id, order_index, hist_back, horizon, winner_track)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, order_index, hist_back, horizon)
+                DO UPDATE SET winner_track = excluded.winner_track
+                """,
+                rows,
+            )
+            self._conn.commit()
+            self._bump_revision()
+        return len(rows)
+
+    def save_mutations(
+        self,
+        run_id: int,
+        mutations: Iterable[Mapping[str, object]],
+        *,
+        replace: bool = False,
+    ) -> int:
+        """Append detected change points for a run."""
+        rows = [
+            (
+                int(run_id),
+                int(item["order_index"]),
+                int(item["hist_back"]),
+                str(item["feature"]),
+                float(item["delta"]),
+                str(item.get("method", "unknown")),
+                str(item.get("version", "1.0")),
+            )
+            for item in mutations
+        ]
+        if not rows:
+            if replace:
+                with self._lock:
+                    self._conn.execute(
+                        "DELETE FROM mutations WHERE run_id = ?", (int(run_id),)
+                    )
+                    self._conn.commit()
+                    self._bump_revision()
+            return 0
+        with self._lock:
+            if replace:
+                self._conn.execute(
+                    "DELETE FROM mutations WHERE run_id = ?", (int(run_id),)
+                )
+            self._conn.executemany(
+                """
+                INSERT INTO mutations
+                    (run_id, order_index, hist_back, feature, delta,
+                     method, version)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            self._conn.commit()
+            self._bump_revision()
+        return len(rows)
+
+    def save_zones(
+        self,
+        run_id: int,
+        zones: Iterable[Mapping[str, object]],
+        *,
+        replace: bool = False,
+    ) -> int:
+        """Append detected favorable-zone episodes for a run."""
+        rows = [
+            (
+                int(run_id),
+                int(item["order_index"]),
+                int(item["entry_hist_back"]),
+                None
+                if item.get("exit_hist_back") is None
+                else int(item["exit_hist_back"]),
+                int(item["duration"]),
+                None if item.get("amplitude") is None else float(item["amplitude"]),
+                float(item["threshold"]),
+                int(item["min_duration"]),
+            )
+            for item in zones
+        ]
+        if not rows:
+            if replace:
+                with self._lock:
+                    self._conn.execute(
+                        "DELETE FROM zones WHERE run_id = ?", (int(run_id),)
+                    )
+                    self._conn.commit()
+                    self._bump_revision()
+            return 0
+        with self._lock:
+            if replace:
+                self._conn.execute(
+                    "DELETE FROM zones WHERE run_id = ?", (int(run_id),)
+                )
+            self._conn.executemany(
+                """
+                INSERT INTO zones
+                    (run_id, order_index, entry_hist_back, exit_hist_back,
+                     duration, amplitude, threshold, min_duration)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            self._conn.commit()
+            self._bump_revision()
+        return len(rows)
+
+    def save_anchors(
+        self,
+        run_id: int,
+        anchors: Iterable[Mapping[str, object]],
+    ) -> int:
+        """Insert or refresh independent evaluation anchors."""
+        rows = [
+            (
+                int(run_id),
+                int(item["order_index"]),
+                int(item["hist_back"]),
+                str(item.get("reason", "")),
+            )
+            for item in anchors
+        ]
+        if not rows:
+            return 0
+        with self._lock:
+            self._conn.executemany(
+                """
+                INSERT INTO anchors
+                    (run_id, order_index, hist_back, reason)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(run_id, order_index, hist_back)
+                DO UPDATE SET reason = excluded.reason
+                """,
+                rows,
+            )
+            self._conn.commit()
+            self._bump_revision()
+        return len(rows)
+
+    def dynamics_counts(self) -> dict[str, int]:
+        """Return row counts of the v4 tables."""
+        names = ("matrix_state", "targets", "mutations", "zones", "anchors")
+        with self._lock:
+            counts = {
+                name: int(
+                    self._conn.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
+                )
+                for name in names
+            }
+            counts["feature_catalog"] = int(
+                self._conn.execute(
+                    "SELECT COUNT(*) FROM feature_catalog"
+                ).fetchone()[0]
+            )
+        return counts
 
     def clusters_table(self, limit: int = 200) -> pd.DataFrame:
         """Return stored clusters, newest onset first."""

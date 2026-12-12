@@ -62,6 +62,22 @@ def test_chances_figure_follows_winner(csv_4x20: np.ndarray) -> None:
     assert [shape.y0 for shape in fig1.layout.shapes] == [6.5, 8.5]
 
 
+def test_compute_core_off_tracks_thins_matrix(csv_4x20: np.ndarray) -> None:
+    core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
+    thinned = pipeline.compute_core(
+        csv_4x20[1:201, 0], 200, 20, 0, 0, off_tracks=[3, 7]
+    )
+    assert thinned.sum_tracks[:, 2].tolist() == [0] * 200
+    assert thinned.sum_tracks[:, 6].tolist() == [0] * 200
+    assert thinned.chances[2] == 0.0
+    assert thinned.chances[6] == 0.0
+    assert thinned.passport_h.sum(axis=1).tolist() == [18] * 200
+    assert core.passport_h.sum(axis=1).tolist() == [20] * 200
+    assert np.array_equal(
+        thinned.sum_tracks[:, [0, 1]], core.sum_tracks[:, [0, 1]]
+    )
+
+
 def test_chances_for_methods_sums(csv_4x20: np.ndarray) -> None:
     core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
     cells = [[0, 0], [10, 1]]

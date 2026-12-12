@@ -7,6 +7,7 @@ import pytest
 from dash import Patch, no_update
 
 import callbacks as cb
+import libdatas as ld
 from state import CalcCache, ChancesCache, FileEntry, FileStore, PrognosisCache
 
 
@@ -48,7 +49,7 @@ def test_upload_and_recalc() -> None:
         store,
         cache,
     )
-    assert len(recalc) == 10
+    assert len(recalc) == len(cb.RECALC_OUTPUTS)
     assert recalc[6] == ""
     assert len(recalc[4][1].children) == 12
     head = recalc[4][0].children.children
@@ -69,6 +70,45 @@ def test_upload_and_recalc() -> None:
     assert deep == 1
     assert props_after["deep"] == 1
     assert cells is cb.no_update
+
+def test_handle_hints_returns_cards() -> None:
+    store = FileStore()
+    cache = CalcCache()
+    upload = cb.handle_upload(
+        _content("1\t2\n3\t4\n5\t6\n7\t8\n9\t10\n11\t12\n"),
+        "t.csv",
+        False,
+        {},
+        store,
+        cache,
+    )
+    recalc = cb.handle_recalc(
+        "id-but-recalc",
+        1,
+        "1",
+        1,
+        5,
+        0.5,
+        "1",
+        False,
+        False,
+        0,
+        upload[3],
+        store,
+        cache,
+    )
+    hints_children = cb.handle_hints(
+        recalc[2],
+        recalc[8],
+        "1",
+        1,
+        5,
+        cache,
+        store,
+        None,
+    )
+    assert hints_children is not None
+
 
 def test_upload_rejects_text() -> None:
     store = FileStore()
@@ -559,22 +599,77 @@ def test_recalc_sorted_toggle_uses_raw_archive(csv_4x20: np.ndarray) -> None:
     )
 
     assert plain[0].to_json() != sorted_rows[0].to_json()
+    assert plain[8]["sorted"] is False
+    assert sorted_rows[8]["sorted"] is True
     assert np.array_equal(store.get(upload_id).data, csv_4x20)
+
+
+def test_track_options_respect_sorted_flag() -> None:
+    data = np.array([[4, 1], [1, 4], [2, 3], [3, 2]])
+    store = FileStore()
+    upload_id = store.put(
+        FileEntry(filename="t.csv", data=data, nums=4, orders=2)
+    )
+    base = {"upload_id": upload_id, "nums": 4, "orders": 2, "deep_mode": 0}
+
+    sorted_options = cb.handle_track_options(
+        None, {**base, "sorted": True}, 1, "1", store
+    )
+    raw_options = cb.handle_track_options(
+        None, {**base, "sorted": False}, 1, "1", store
+    )
+
+    assert sorted_options[0]["label"] == f"{ld.WIN_TRACK_ICON} Track 1"
+    assert raw_options[3]["label"] == f"{ld.WIN_TRACK_ICON} Track 4"
 
 
 def test_chances_gate_sets_and_clears() -> None:
     import handlers as hd
 
     click = {"points": [{"x": 42.0, "y": 3}]}
-    assert hd.handle_chances_gate(click, None) == {"gate": 42.0, "dim": True}
+    assert hd.handle_chances_gate(click, None) == {
+        "gate": 42.0,
+        "dim": True,
+        "off": [],
+    }
     assert hd.handle_chances_gate(click, {"gate": 42.0, "dim": True}) == {
         "gate": None,
         "dim": False,
+        "off": [],
     }
     assert hd.handle_chances_gate({"points": [{"x": 30.0}]}, {"gate": 42.0}) == {
         "gate": 30.0,
         "dim": True,
+        "off": [],
     }
+
+
+def test_chances_gate_uses_cursor_position() -> None:
+    import handlers as hd
+
+    click = {"x": 27.4, "track": 9, "points": [{"x": 31.0, "y": 9}]}
+    assert hd.handle_chances_gate(click, None) == {
+        "gate": 27.4,
+        "dim": True,
+        "off": [],
+    }
+
+
+def test_chances_ctrl_click_toggles_single_track() -> None:
+    import handlers as hd
+
+    click = {"x": 42.0, "track": 3, "ctrl": True}
+    assert hd.handle_chances_gate(click, None) == {
+        "gate": None,
+        "dim": False,
+        "off": [3],
+    }
+    assert hd.handle_chances_gate(
+        click, {"gate": 42.0, "dim": True, "off": [3, 7]}
+    ) == {"gate": 42.0, "dim": True, "off": [7]}
+    assert hd.handle_chances_gate(
+        {"x": 42.0, "track": 5, "ctrl": True}, {"gate": 42.0, "dim": True, "off": [3]}
+    ) == {"gate": 42.0, "dim": True, "off": [3, 5]}
 
 
 def test_chances_gate_ignores_empty_click() -> None:
@@ -583,6 +678,61 @@ def test_chances_gate_ignores_empty_click() -> None:
     assert hd.handle_chances_gate(None, None) is no_update
     assert hd.handle_chances_gate({"points": []}, None) is no_update
     assert hd.handle_chances_gate({"points": [{"x": None}]}, None) is no_update
+
+
+def test_thinned_tracks_merges_picked_and_gate() -> None:
+    import handlers as hd
+
+    chances = [10.0, 40.0, 50.0]
+    assert hd._thinned_tracks(chances, None, [2], 3) == [2]
+    assert hd._thinned_tracks(chances, 45.0, [2], 3) == [1, 2]
+    assert hd._thinned_tracks(chances, 45.0, None, 3) == [1, 2]
+    assert hd._thinned_tracks(chances, 15.0, None, 3) == [1]
+    assert hd._thinned_tracks(chances, None, [9], 3) == []
+
+
+def test_track_options_follow_off_tracks(csv_4x20: np.ndarray) -> None:
+    import handlers as hd
+
+    store = FileStore()
+    upload_id = store.put(
+        FileEntry(filename="4x20.csv", data=csv_4x20, nums=20, orders=4)
+    )
+    props = {"upload_id": upload_id, "nums": 20, "orders": 4}
+    data = hd.handle_track_options({"off": [4]}, props, 1, "1", store)
+    assert len(data) == 20
+    assert [item["value"] for item in data if item["disabled"]] == ["4"]
+    assert hd.handle_track_options(None, None, 1, "1", store) is no_update
+
+
+def test_reset_off_clears_gate_and_restores_matrix(csv_4x20: np.ndarray) -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[3]
+    full = _full_recalc(store, cache, props)
+    thinned = cb.handle_recalc(
+        "id-but-recalc", 1, "1", 1, 5, 0.5, "1", False, False, 0,
+        props, store, cache, None, None, ["test-marker"], False, None,
+        gate=5.0, off_tracks=[3],
+    )
+    assert thinned[10] is no_update
+    assert not np.array_equal(
+        np.asarray(thinned[0].data[4].z, dtype=float),
+        np.asarray(full[0].data[4].z, dtype=float),
+        equal_nan=True,
+    )
+
+    reset = cb.handle_recalc(
+        "id-but-reset-off", 1, "1", 1, 5, 0.5, "1", False, False, 0,
+        props, store, cache, None, None, ["test-marker"], False, None,
+        gate=5.0, off_tracks=[3],
+    )
+    assert reset[10] == {"gate": None, "dim": False, "off": []}
+    assert np.array_equal(
+        np.asarray(reset[0].data[4].z, dtype=float),
+        np.asarray(full[0].data[4].z, dtype=float),
+        equal_nan=True,
+    )
+    assert [item["disabled"] for item in reset[5]] == [False] * props["nums"]
 
 
 def test_chances_all_orders_uses_per_order_cells(csv_4x20: np.ndarray) -> None:

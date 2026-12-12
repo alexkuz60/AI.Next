@@ -8,9 +8,11 @@ import numpy as np
 import pandas as pd
 from dash import Patch, no_update
 
+import analyze_dynamics
 import analyze_markers as am
 import collect_markers
 import config
+import hints
 import libcore as lc
 import libdatas as ld
 import libgraphs as lg
@@ -27,7 +29,6 @@ from state import (
 )
 
 NO_UPDATE_15 = (no_update,) * 15
-NO_UPDATE_10 = (no_update,) * 10
 
 # Named outputs of the multi-output callbacks.  The order here is the only
 # place that has to match the ``Output(...)`` declarations; every return uses
@@ -62,7 +63,10 @@ RECALC_OUTPUTS = (
     "error_style",
     "file_props",
     "cells",
+    "gate_state",
 )
+
+NO_UPDATE_10 = (no_update,) * len(RECALC_OUTPUTS)
 
 CLICK_OUTPUTS = ("matrix", "deep", "file_props", "cells")
 
@@ -317,9 +321,18 @@ def _order_chances(
     matrix_size: int,
     sorted_flag: bool,
     chances_cache: ChancesCache | None,
+    off_tracks: Sequence[int] = (),
 ) -> tuple[list[float], np.ndarray]:
     """Test-Marker chances of one order, cached per matrix window."""
-    key = (upload_id, int(order), int(hist_back), int(matrix_size), bool(sorted_flag))
+    off = tuple(sorted({int(track) for track in (off_tracks or ())}))
+    key = (
+        upload_id,
+        int(order),
+        int(hist_back),
+        int(matrix_size),
+        bool(sorted_flag),
+        off,
+    )
     cached = chances_cache.get(key) if chances_cache is not None else None
     if cached is not None:
         return cached
@@ -327,7 +340,7 @@ def _order_chances(
     start = max(0, int(hist_back))
     stop = min(data.shape[0], start + int(matrix_size))
     order_data = data[start:stop, int(order)]
-    value = pipeline.compute_chances(order_data, order_data.size, entry.nums)
+    value = pipeline.compute_chances(order_data, order_data.size, entry.nums, off)
     if chances_cache is not None:
         chances_cache.put(key, value)
     return value
@@ -345,6 +358,7 @@ def _chances_values(
     matrix_size: int,
     sorted_flag: bool,
     chances_cache: ChancesCache | None,
+    off_tracks: Sequence[int] = (),
 ) -> list[float]:
     """Chances of the selected methods, summed over tracks and optionally orders.
 
@@ -358,6 +372,7 @@ def _chances_values(
             core.sum_tracks,
             picked,
             _cells_for_order(cell_store, order + 1),
+            off_tracks,
         )
 
     data = entry.data_for(bool(sorted_flag))
@@ -372,6 +387,7 @@ def _chances_values(
             matrix_size,
             sorted_flag,
             chances_cache,
+            off_tracks,
         )
         total += np.asarray(
             pipeline.chances_for_methods(
@@ -379,6 +395,7 @@ def _chances_values(
                 sum_tracks,
                 picked,
                 _cells_for_order(cell_store, idx + 1),
+                off_tracks,
             ),
             dtype=float,
         )
@@ -400,6 +417,8 @@ def handle_chances(
     gate: float | None = None,
     dim_below: bool = False,
     show_bands: bool = True,
+    show_numbers: bool = True,
+    off_tracks: Sequence[int] = (),
 ) -> object:
     """Rebuild the chances figure for the selected methods and order scope."""
     if not calc_store or not file_props:
@@ -411,12 +430,17 @@ def handle_chances(
 
     entry = store.get(file_props.get("upload_id"))
     order = max(0, int(sel_order or 1) - 1)
+    sorted_flag = bool(file_props.get("sorted", False))
     if entry is not None:
         order = min(order, entry.orders - 1)
 
     if entry is not None:
         win_ctx = window_context(
-            entry.data, int(hist_back or 0), order, entry.orders, np.array([])
+            entry.data_for(sorted_flag),
+            int(hist_back or 0),
+            order,
+            entry.orders,
+            np.array([]),
         )
         win_track = win_ctx.win_track
         other_win_tracks = win_ctx.other_win_tracks
@@ -434,8 +458,9 @@ def handle_chances(
         order,
         int(hist_back or 0),
         int(matrix_size or core.matrix_size),
-        bool(file_props.get("sorted", False)),
+        sorted_flag,
         chances_cache,
+        off_tracks=off_tracks,
     )
     return pipeline.build_chances_figure(
         core,
@@ -445,6 +470,8 @@ def handle_chances(
         gate=gate,
         dim_below=dim_below,
         show_bands=show_bands,
+        show_numbers=show_numbers,
+        off_tracks=off_tracks,
     )
 
 
@@ -453,26 +480,154 @@ def handle_chances_gate(
     current: dict | None,
     tolerance: float = 0.5,
 ) -> dict:
-    """Set or clear the chances gate from a click in the plot area.
+    """Toggle the chances gate or a single track from a plot click.
 
-    The clicked x becomes the gate; a second click within ``tolerance``
-    percentage points of the gate clears it and removes the dimming.
+    A plain click sets the clicked x as the gate; a second click within
+    ``tolerance`` percentage points clears it and removes the dimming.
+    A Ctrl/Meta click toggles the track under the cursor and keeps the gate.
     """
     if not click_data:
         return no_update
+
     points = click_data.get("points") or []
-    if not points:
-        return no_update
+    state = current or {}
+    off = sorted({int(track) for track in (state.get("off") or [])})
+
+    if click_data.get("ctrl"):
+        track = click_data.get("track")
+        if track is None and points:
+            track = points[0].get("y")
+        try:
+            track = int(round(float(track)))
+        except (TypeError, ValueError):
+            return no_update
+        if track < 1:
+            return no_update
+        off = [item for item in off if item != track] if track in off else off + [track]
+        return {
+            "gate": state.get("gate"),
+            "dim": bool(state.get("dim")),
+            "off": sorted(off),
+        }
+
+    value = click_data.get("x")
+    if value is None and points:
+        value = points[0].get("x")
     try:
-        value = float(points[0].get("x"))
+        value = float(value)
     except (TypeError, ValueError):
         return no_update
 
-    state = current or {}
     gate = state.get("gate")
     if gate is not None and abs(value - float(gate)) <= tolerance:
-        return {"gate": None, "dim": False}
-    return {"gate": value, "dim": True}
+        return {"gate": None, "dim": False, "off": off}
+    return {"gate": value, "dim": True, "off": off}
+
+
+def handle_track_options(
+    gate_state: dict | None,
+    file_props: dict | None,
+    hist_back: int | None,
+    sel_order: str | None,
+    store: FileStore,
+) -> object:
+    """Track selector options that follow the thinned matrix.
+
+    Tracks picked off on the chances figure are disabled in the header
+    selector, so it cannot offer a track the matrix no longer contains.
+    """
+    if not file_props:
+        return no_update
+    entry = store.get(file_props.get("upload_id"))
+    if entry is None:
+        return no_update
+
+    order = max(0, int(sel_order or 1) - 1)
+    order = min(order, entry.orders - 1)
+    win_ctx = window_context(
+        entry.data_for(bool(file_props.get("sorted", False))),
+        int(hist_back or 0),
+        order,
+        entry.orders,
+        np.array([]),
+    )
+    off = (gate_state or {}).get("off") or ()
+    return ld.setTrackList(0, entry.nums, int(hist_back or 0), win_ctx.win_track, off)
+
+
+def _hint_components(cards: Sequence[hints.HintCard]) -> object:
+    if not cards:
+        return dmc.Text(
+            "Подсказок нет для этого окна",
+            size="xs",
+            c="dimmed",
+        )
+    colors = {
+        "blue": "blue",
+        "cyan": "cyan",
+        "violet": "violet",
+        "orange": "orange",
+        "gray": "gray",
+    }
+    return dmc.Stack(
+        [
+            dmc.Paper(
+                [
+                    dmc.Text(card.title, size="xs", fw=700, c=colors.get(card.tone, "blue")),
+                    *[
+                        dmc.Text(line, size="xs", c="dimmed")
+                        for line in card.lines
+                    ],
+                ],
+                p="xs",
+                withBorder=True,
+                radius="sm",
+            )
+            for card in cards
+        ],
+        gap=4,
+    )
+
+
+def handle_hints(
+    calc_store: dict | None,
+    file_props: dict | None,
+    sel_order: str | None,
+    hist_back: int | None,
+    matrix_size: int | None,
+    calc_cache: CalcCache,
+    store: FileStore,
+    marker_store: MarkerStore | None,
+) -> object:
+    """Build local hints for the current matrix window."""
+    placeholder = dmc.Text(
+        "Подсказки появятся после пересчёта",
+        size="xs",
+        c="dimmed",
+    )
+    if not calc_store or not file_props:
+        return placeholder
+    core = calc_cache.get(calc_store.get("calc_id"))
+    entry = store.get(file_props.get("upload_id"))
+    if core is None or entry is None:
+        return placeholder
+    order = max(0, int(sel_order or 1) - 1)
+    order = min(order, entry.orders - 1)
+    sorted_flag = bool(file_props.get("sorted", False))
+    data = entry.data_for(sorted_flag)
+    try:
+        cards = hints.build_hints(
+            data,
+            order,
+            int(hist_back or 0),
+            int(matrix_size or core.matrix_size),
+            entry.nums,
+            marker_store=marker_store,
+            core=core,
+        )
+    except Exception as exc:
+        return dmc.Text(f"Подсказки: ошибка — {exc}", size="xs", c="red")
+    return _hint_components(cards)
 
 
 def sync_chance_methods(
@@ -718,6 +873,30 @@ def handle_upload(
 VIEW_TRIGGERS = ("id-track-select", "id-slider-balance", "id-markov-deep")
 
 
+def _thinned_tracks(
+    chances: Sequence[float],
+    gate: float | None,
+    off_tracks: Sequence[int] | None,
+    max_nums: int,
+) -> list[int]:
+    """Tracks dropped from the matrix: the picked ones plus those below the gate.
+
+    The gate is compared with the same percentages the chances figure shows, so
+    the level drawn on the plot and the thinning agree.
+    """
+    off = {
+        int(track)
+        for track in (off_tracks or ())
+        if 1 <= int(track) <= max_nums
+    }
+    if gate is not None:
+        percents = lc.chancesToPercentes(list(chances))
+        for track, value in enumerate(percents, start=1):
+            if float(value) < float(gate):
+                off.add(track)
+    return sorted(off)
+
+
 def handle_recalc(
     triggered_id: str | None,
     _n_clicks: int | None,
@@ -737,6 +916,8 @@ def handle_recalc(
     methods: Sequence[str] | None = None,
     all_orders: bool = False,
     chances_cache: ChancesCache | None = None,
+    gate: float | None = None,
+    off_tracks: Sequence[int] | None = None,
 ) -> tuple:
     """Recalculate figures when any matrix parameter changes.
 
@@ -744,9 +925,17 @@ def handle_recalc(
     patch the affected traces/axes, so the heatmaps are not re-sent.  Picked
     cells are kept per order: switching the order loads that order's marks,
     while a moved history window clears them and a shrunken matrix prunes them.
+    Tracks picked on the chances figure and tracks below its gate are dropped
+    from the recomputed matrix.  ``id-but-reset-off`` clears both the gate and
+    the picked tracks, so the matrix comes back whole.
     """
     if not triggered_id or not file_props:
         return NO_UPDATE_10
+
+    reset_off = triggered_id == "id-but-reset-off"
+    if reset_off:
+        gate = None
+        off_tracks = ()
 
     entry = store.get(file_props.get("upload_id"))
     if entry is None:
@@ -794,6 +983,40 @@ def handle_recalc(
                 bool(calc_f),
                 marker_resolver=marker_store.resolve if marker_store else None,
             )
+        off = _thinned_tracks(
+            _chances_values(
+                core,
+                methods,
+                _prune_cell_store(selected_cells, m_size, len(core.levels_fft)),
+                bool(all_orders),
+                entry,
+                file_props.get("upload_id"),
+                order,
+                h_back,
+                m_size,
+                bool(sorted_flag),
+                chances_cache,
+                off_tracks=off_tracks,
+            ),
+            gate,
+            off_tracks,
+            core.max_nums,
+        )
+        if off:
+            key = key + (tuple(off),)
+            thinned = calc_cache.find(key)
+            if thinned is None:
+                thinned = pipeline.compute_core(
+                    order_data,
+                    m_size,
+                    entry.nums,
+                    track_num,
+                    deep_mode,
+                    bool(calc_f),
+                    marker_resolver=marker_store.resolve if marker_store else None,
+                    off_tracks=off,
+                )
+            core = thinned
         core = replace(core, track_num=track_num)
         deep = min(deep, len(core.levels_fft) - 1)
         calc_id = calc_cache.put(core, key=key)
@@ -823,7 +1046,11 @@ def handle_recalc(
             return outputs(
                 RECALC_OUTPUTS,
                 matrix=_deep_patch(core, deep, track_num, balance, cells),
-                file_props={**file_props, "deep": deep},
+                file_props={
+                    **file_props,
+                    "deep": deep,
+                    "sorted": bool(sorted_flag),
+                },
                 cells=cells_store,
             )
 
@@ -866,6 +1093,7 @@ def handle_recalc(
                 m_size,
                 bool(sorted_flag),
                 chances_cache,
+                off_tracks=off_tracks,
             ),
         )
 
@@ -879,11 +1107,18 @@ def handle_recalc(
                 entry.filename, rows, entry.orders, entry.nums, core.calc_time
             ),
             mr_table=mrTableData(core.mr_table, win_track, core.track_max_deep),
-            track_data=ld.setTrackList(track_num, entry.nums, h_back, win_track),
+            track_data=ld.setTrackList(track_num, entry.nums, h_back, win_track, off),
             error_text=error_text,
             error_style=error_style,
-            file_props={**file_props, "deep": deep},
+            file_props={
+                **file_props,
+                "deep": deep,
+                "sorted": bool(sorted_flag),
+            },
             cells=cells_store,
+            gate_state=(
+                {"gate": None, "dim": False, "off": []} if reset_off else no_update
+            ),
         )
     except Exception as exc:
         error_text, error_style = _error(f"Ошибка пересчёта: {exc}")
@@ -1034,6 +1269,88 @@ def _forward_summary(marker_store: MarkerStore) -> pd.DataFrame:
         return pd.DataFrame()
 
 
+def _dynamics_summary(marker_store: MarkerStore) -> pd.DataFrame:
+    """Point metrics for every dense multi-scale run (no null in the UI)."""
+    columns = [
+        "run",
+        "order",
+        "W",
+        "states",
+        "targets",
+        "cov1",
+        "cov2",
+        "cov3",
+        "base",
+        "pers2",
+        "zone_share",
+        "zone_cov2",
+        "spearman2",
+    ]
+    try:
+        runs = marker_store.runs_table(1000)
+        runs = runs[runs["window_policy"] == "dense"]
+        rows = []
+        for run in runs.to_dict("records"):
+            result = analyze_dynamics.report_run(marker_store, run, top_k=5)
+            if result is not None:
+                rows.append(result)
+        if not rows:
+            return pd.DataFrame(columns=columns)
+        return pd.DataFrame(rows)[columns]
+    except Exception:
+        return pd.DataFrame(columns=columns)
+
+
+def _dynamics_chart(
+    marker_store: MarkerStore,
+    order_value: str | None,
+) -> object | None:
+    """Forecast-favourability curves for the latest W=240 dense package."""
+    try:
+        runs = marker_store.runs_table(1000)
+        runs = runs[
+            (runs["window_policy"] == "dense")
+            & (runs["matrix_size"] == config.PACK_MATRIX_SIZE)
+        ]
+        if runs.empty:
+            return None
+        runs = runs.sort_values("id", ascending=False).drop_duplicates(
+            "order_num", keep="first"
+        )
+        if order_value not in (None, "all"):
+            runs = runs[runs["order_num"] == int(order_value)]
+        if runs.empty:
+            return None
+        frames = []
+        for run in runs.to_dict("records"):
+            frame = analyze_dynamics.dynamics_curve(marker_store, run)
+            if frame.empty:
+                continue
+            frame["order"] = int(run["order_num"])
+            frames.append(frame)
+        if not frames:
+            return None
+        combined = pd.concat(frames, ignore_index=True)
+        numeric = [
+            column
+            for column in combined.select_dtypes(include="number").columns
+            if column != "order"
+        ]
+        data = combined.groupby("hist_back", as_index=False)[numeric].mean()
+        order_count = int(combined["order"].nunique())
+        order_label = (
+            f"order {int(order_value)}"
+            if order_value not in (None, "all")
+            else f"{order_count} ордера"
+        )
+        return lg.drawDynamicsChart(
+            data,
+            title=f"Благоприятность прогноза · W=240 · {order_label}",
+        )
+    except Exception:
+        return None
+
+
 def handle_history(
     marker_store: MarkerStore | None,
     order_value: str | None,
@@ -1049,7 +1366,7 @@ def handle_history(
         return [dmc.Alert("Хранилище маркеров недоступно", color="red")]
 
     threshold = max(1, int(min_matrices or 1))
-    key = (str(order_value), threshold, int(bucket))
+    key = (str(order_value), threshold, int(bucket), marker_store.revision)
     if cache is not None:
         cached = cache.get(key)
         if cached is not None:
@@ -1100,6 +1417,10 @@ def handle_history(
     if not clusters_df.empty and order_value not in (None, "all"):
         clusters_df = clusters_df[clusters_df["order_num"] == int(order_value)]
     forward_df = _forward_summary(marker_store)
+    dynamics_df = _dynamics_summary(marker_store)
+    if not dynamics_df.empty and order_value not in (None, "all"):
+        dynamics_df = dynamics_df[dynamics_df["order"] == int(order_value)]
+    fig_dynamics = _dynamics_chart(marker_store, order_value)
     children = historyContent(
         summary,
         display,
@@ -1110,6 +1431,8 @@ def handle_history(
         deep_df=deep_df,
         clusters_df=clusters_df,
         forward_df=forward_df,
+        dynamics_df=dynamics_df,
+        fig_dynamics=fig_dynamics,
         runs_df=marker_store.runs_table(20),
     )
     if cache is not None:

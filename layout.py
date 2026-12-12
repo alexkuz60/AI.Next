@@ -234,6 +234,8 @@ def historyContent(
     deep_df: pd.DataFrame | None = None,
     clusters_df: pd.DataFrame | None = None,
     forward_df: pd.DataFrame | None = None,
+    dynamics_df: pd.DataFrame | None = None,
+    fig_dynamics: object | None = None,
     runs_df: pd.DataFrame | None = None,
 ) -> list:
     """Build the history tab body: KPIs, charts, marker and check tables."""
@@ -271,6 +273,13 @@ def historyContent(
             gutter="sm",
         ),
     ]
+    if fig_dynamics is not None:
+        sections.append(
+            dcc.Loading(
+                dcc.Graph(figure=fig_dynamics, config=GRAPH_CONFIG),
+                type="circle",
+            )
+        )
     items = [
         dmc.AccordionItem(
             [
@@ -288,6 +297,7 @@ def historyContent(
         ("Глубины события лучшего маркера", deep_df),
         ("Кластеры благоприятности", clusters_df),
         ("Чтение вперёд: hit-rate и отрыв", forward_df),
+        ("Динамика: multi-scale", dynamics_df),
         ("Прогоны и время", runs_df),
     ):
         if table is None or table.empty:
@@ -482,6 +492,14 @@ def build_layout(
         id="id-but-recalc",
     )
 
+    but_reset_off = dmc.ActionIcon(
+        DashIconify(icon="tabler:filter-off"),
+        color="yellow",
+        variant="light",
+        n_clicks=0,
+        id="id-but-reset-off",
+    )
+
     but_view_3d = dmc.ActionIcon(
         DashIconify(icon="mage:box-3d-scan"),
         color="green",
@@ -502,7 +520,11 @@ def build_layout(
             dcc.Store(id="id-calc-store", data=calc_store),
             dcc.Store(id="id-cell-store", data={}),
             dcc.Store(id="id-matrix-click-store"),
-            dcc.Store(id="id-chances-gate-store", data={"gate": None, "dim": False}),
+            dcc.Store(id="id-chances-click-store"),
+            dcc.Store(
+                id="id-chances-gate-store",
+                data={"gate": None, "dim": False, "off": []},
+            ),
             html.Div(id="id-layer-apply", style={"display": "none"}),
             html.Div(id="id-layer-save", style={"display": "none"}),
             dcc.Store(id="id-viewport", data={"h": 900}),
@@ -543,6 +565,7 @@ def build_layout(
                                     diff_mode_menu,
                                     switch_calc_matrix_f,
                                     but_recalc,
+                                    but_reset_off,
                                 ]
                             ),
                         ],
@@ -801,6 +824,28 @@ def build_layout(
                     gutter=5,
                     ml=5,
                     mt=8,
+                ),
+                dmc.Paper(
+                    dmc.Stack(
+                        [
+                            dmc.Text("Подсказки", size="sm", fw=700),
+                            dmc.Box(
+                                dmc.Text(
+                                    "Подсказки появятся после пересчёта",
+                                    size="xs",
+                                    c="dimmed",
+                                ),
+                                id="id-hints",
+                            ),
+                        ],
+                        gap=4,
+                    ),
+                    p="sm",
+                    ml=5,
+                    mr=5,
+                    mt="sm",
+                    withBorder=True,
+                    radius="md",
                 ),
                 dmc.Stack(
                     [

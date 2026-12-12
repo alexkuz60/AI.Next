@@ -25,6 +25,16 @@ def test_chances_to_percentes_all_zero() -> None:
     assert np.all(result == 0)
 
 
+def test_positive_top_tracks_does_not_fill_with_zeros() -> None:
+    top, size = lc.positive_top_tracks([0.0, 0.4, 0.0, 0.6, 0.0], 5)
+    assert top == {2, 4}
+    assert size == 2
+    top, size = lc.positive_top_tracks([0.4, 0.4, 0.2], 2)
+    assert top == {1, 2}
+    assert size == 3
+    assert lc.positive_top_tracks([0.0, 0.0], 5) == (set(), 0)
+
+
 def test_create_shapes_and_annotations() -> None:
     shapes, annotations = lc.createShapesAndAnnotations(np.array([2, 5]), -1.0, 3.0)
     assert len(shapes) == 4

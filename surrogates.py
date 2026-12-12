@@ -13,6 +13,7 @@ import pandas as pd
 
 import clusters as cl
 import config
+import libcore as lc
 import libdatas as ld
 
 
@@ -28,26 +29,56 @@ def block_permute(values: np.ndarray, block: int, rng: np.random.Generator) -> n
     return np.concatenate([blocks[index] for index in order])[:total]
 
 
+def stationary_bootstrap(
+    values: np.ndarray,
+    avg_block: int,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Resample a series with stationary bootstrap blocks.
+
+    Block lengths are geometric with mean ``avg_block``; blocks wrap around
+    the series, so local order inside a block is preserved while the
+    long-range alignment is destroyed.
+    """
+    values = np.asarray(values)
+    total = values.size
+    if total == 0:
+        return values.copy()
+    size = max(1, int(avg_block))
+    result = np.empty(total, dtype=values.dtype)
+    position = 0
+    while position < total:
+        start = int(rng.integers(total))
+        length = int(rng.geometric(1.0 / size))
+        for offset in range(length):
+            result[position] = values[(start + offset) % total]
+            position += 1
+            if position >= total:
+                break
+    return result
+
+
 def top_sets(
     matrices: pd.DataFrame,
     data: np.ndarray,
     matrix_size: int = config.PACK_MATRIX_SIZE,
     max_nums: int | None = None,
     top_k: int = config.HOMO_TOP_K,
-    deep_mode: int = 0,
 ) -> dict[int, set[int]]:
-    """Top-k tracks of the homo chances for every matrix (winner independent)."""
+    """1-based top tracks of the positive homo comochek for every matrix.
+
+    Winner is not used; zero-chance tracks are not added to fill ``top_k``.
+    This is the same convention as :func:`forward.matrix_metrics`.
+    """
     limit = int(max_nums) if max_nums is not None else int(np.max(data))
     result: dict[int, set[int]] = {}
     for row in matrices.itertuples(index=False):
         hist_back = int(row.hist_back)
         order_data = data[hist_back : hist_back + int(matrix_size), int(row.order_index)]
         _, sum_tracks = ld.calcAllTracks(order_data, int(matrix_size), limit)
-        chances = np.asarray(
-            ld.homo_chances(sum_tracks, int(deep_mode) % 2, config.HOMO_MAXIMA)
-        )
-        order = np.argsort(chances)[::-1][: max(1, int(top_k))]
-        result[int(row.matrix_id)] = set(int(value) + 1 for value in order)
+        chances = ld.homo_chances(sum_tracks, count=config.HOMO_MAXIMA)
+        top, _comochek_size = lc.positive_top_tracks(chances, top_k)
+        result[int(row.matrix_id)] = top
     return result
 
 
@@ -92,7 +123,7 @@ def null_picture(
         winners = _permuted_winners(matrices, data, block, rng)
         frame = base.copy()
         frame["is_winner"] = [
-            int(winners.get(int(matrix)) == int(track))
+            int(winners.get(int(matrix)) == int(track) + 1)
             for matrix, track in zip(frame["matrix_id"], frame["track"], strict=True)
         ]
         found = cl.detect_clusters(frame, families, params)

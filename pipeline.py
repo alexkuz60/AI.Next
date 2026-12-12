@@ -49,18 +49,24 @@ def compute_core(
     calc_f: bool = False,
     marker_resolver: Callable[[lc.MarkerKey], lc.MarkerRef] | None = None,
     with_fft: bool = True,
+    off_tracks: Sequence[int] = (),
 ) -> CoreResult:
     """Compute all numeric data for one matrix window (no Plotly figures).
 
     ``with_fft=False`` skips the FFT preparation used only by the wave plot;
-    the marker collection path does not need it.
+    the marker collection path does not need it.  ``off_tracks`` (1-based)
+    thins the matrix: disabled tracks are dropped before every downstream
+    computation.
     """
     start = time.perf_counter()
 
-    mark_tracks, sum_tracks = ld.calcAllTracks(order_data, matrix_size, max_nums)
+    mark_tracks, sum_tracks = ld.calcAllTracks(
+        order_data, matrix_size, max_nums, off_tracks
+    )
     max_deep = int(np.max(sum_tracks)) + 1
+    active = ld.active_tracks(max_nums, off_tracks)
 
-    passport_h = ld.calcPassport(sum_tracks, max_deep)
+    passport_h = ld.calcPassport(sum_tracks[:, active], max_deep)
     tracks_points, leap_points = ld.extract_all_tracks(mark_tracks, sum_tracks)
     heatmap_leaps, leaps_zones = ld.calcLeapPoints(passport_h, leap_points)
     matrix_levels, diff_waves = ld.calcWavesForDeepLevels(passport_h, max_deep)
@@ -71,7 +77,9 @@ def compute_core(
 
     matrix_h = np.where(passport_h == 0, np.nan, passport_h.astype(float)).T
     matrix_f = (
-        ld.calcInverseMatrix(order_data[::-1], matrix_size, max_nums, max_deep)
+        ld.calcInverseMatrix(
+            order_data[::-1], matrix_size, max_nums, max_deep, off_tracks
+        )
         if calc_f
         else []
     )
@@ -95,7 +103,7 @@ def compute_core(
         levels_fft=levels_fft,
         chances=prognosis.chances,
         homo_chances=ld.homo_chances(
-            sum_tracks, deep_mode % 2, config.HOMO_MAXIMA
+            sum_tracks, count=config.HOMO_MAXIMA, off_tracks=off_tracks
         ),
         mr_table=prognosis.mr_table,
         marker_occurrences=prognosis.occurrences,
@@ -109,19 +117,26 @@ def compute_chances(
     order_data: np.ndarray,
     matrix_size: int,
     max_nums: int,
+    off_tracks: Sequence[int] = (),
 ) -> tuple[list[float], np.ndarray]:
     """Test-Marker chances and the cumulative table of one matrix window.
 
     A light version of :func:`compute_core` for the per-order totals of the
     chances figure: no FFT, no inverse matrix, no marker table.
     """
-    mark_tracks, sum_tracks = ld.calcAllTracks(order_data, matrix_size, max_nums)
+    mark_tracks, sum_tracks = ld.calcAllTracks(
+        order_data, matrix_size, max_nums, off_tracks
+    )
     max_deep = int(np.max(sum_tracks)) + 1
-    passport_h = ld.calcPassport(sum_tracks, max_deep)
+    passport_h = ld.calcPassport(
+        sum_tracks[:, ld.active_tracks(max_nums, off_tracks)], max_deep
+    )
     _, leap_points = ld.extract_all_tracks(mark_tracks, sum_tracks)
     _, leaps_zones = ld.calcLeapPoints(passport_h, leap_points)
     matrix_levels, diff_waves = ld.calcWavesForDeepLevels(passport_h, max_deep)
-    prognosis = ld.matchPrognosis(diff_waves, matrix_levels, leaps_zones, max_nums)
+    prognosis = ld.matchPrognosis(
+        diff_waves, matrix_levels, leaps_zones, max_nums, with_table=False
+    )
     return prognosis.chances, sum_tracks
 
 
@@ -231,18 +246,22 @@ def chances_for_methods(
     sum_tracks: np.ndarray,
     methods: Sequence[str] = (ld.CHANCE_METHOD_TEST,),
     selected_cells: Sequence[Sequence[int]] = (),
+    off_tracks: Sequence[int] = (),
 ) -> list[float]:
     """Sum the chances of the selected prognosis methods track by track.
 
     Every method is normalized to a unit sum before adding: Test-Marker raw
     scores sum to more than one (a track can hit several zones), while Homo's
     already sums to one, so without normalization Test-Marker would dominate.
+    Disabled tracks are dropped from the picked-cells method.
     """
     total = np.zeros(len(chances), dtype=float)
     if ld.CHANCE_METHOD_TEST in methods:
         total += _normalized(chances)
     if ld.CHANCE_METHOD_HOMO in methods:
-        total += _normalized(ld.homoPrognosis(sum_tracks, selected_cells))
+        total += _normalized(
+            ld.homoPrognosis(sum_tracks, selected_cells, off_tracks)
+        )
     return total.tolist()
 
 
@@ -289,6 +308,8 @@ def build_chances_figure(
     gate: float | None = None,
     dim_below: bool = False,
     show_bands: bool = True,
+    show_numbers: bool = True,
+    off_tracks: Sequence[int] = (),
 ) -> object:
     """Build the prognosis bar figure for a computed core."""
     return lg.drawChancesBar(
@@ -299,6 +320,8 @@ def build_chances_figure(
         gate=gate,
         dim_below=dim_below,
         show_bands=show_bands,
+        show_numbers=show_numbers,
+        off_tracks=off_tracks,
     )
 
 

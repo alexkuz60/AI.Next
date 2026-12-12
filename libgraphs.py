@@ -385,13 +385,17 @@ def drawChancesBar(
     gate: float | None = None,
     dim_below: bool = False,
     show_bands: bool = True,
+    show_numbers: bool = True,
+    off_tracks: Sequence[int] = (),
 ) -> go.Figure:
     """Горизонтальная гистограмма вероятностей треков.
 
     ``win_track`` (номер трека, 1-based) рисуется белой линией, победители остальных
     ордеров — приглушёнными жёлтыми линиями.  ``gate`` рисует вертикальную линию
     гейта, ``dim_below`` затемняет столбцы ниже неё.  ``show_bands`` включает
-    горизонтальные полосы выбранных чисел.
+    горизонтальные полосы выбранных чисел, ``show_numbers`` — подписи треков
+    по оси Y.  ``off_tracks`` — выключенные треки: столбец гаснет, подпись
+    скрывается.
     """
     prognosis = lc.chancesToPercentes(chances)
     nums = list(range(1, max_num + 1))
@@ -444,11 +448,15 @@ def drawChancesBar(
             layer="above",
         )
 
+    off = {int(track) for track in off_tracks}
+    dim = dim_below and gate is not None
     colors = None
-    if dim_below and gate is not None:
+    if off or dim:
         colors = [
-            "rgba(120,120,120,0.35)" if value < float(gate) else "#636EFA"
-            for value in prognosis
+            "rgba(120,120,120,0.35)"
+            if track in off or (dim and value < float(gate))
+            else "#636EFA"
+            for track, value in zip(nums, prognosis, strict=True)
         ]
 
     fig.add_bar(
@@ -459,6 +467,7 @@ def drawChancesBar(
     )
 
     tickvals = list(range(max_num + 1))
+    ticktext = ["" if track in off else str(track) for track in tickvals]
     fig.update_layout(
         clickmode="event+select",
         hovermode="x unified",
@@ -472,7 +481,12 @@ def drawChancesBar(
             showspikes=True,
             spikemode="across",
         ),
-        yaxis=dict(showgrid=True, tickvals=tickvals),
+        yaxis=dict(
+            showgrid=True,
+            tickvals=tickvals,
+            ticktext=ticktext,
+            showticklabels=show_numbers,
+        ),
         modebar=dict(
             remove=[
                 "toimage", "pan", "select", "lasso",
@@ -571,6 +585,70 @@ def drawDepthChart(df: pd.DataFrame, marker: str = "") -> go.Figure:
         xaxis=dict(title="hist_back", showgrid=True),
         yaxis=dict(title="%", showgrid=True),
         legend=dict(orientation="h", yanchor="top", y=-0.2, x=0),
+        modebar=dict(
+            remove=[
+                "toimage", "pan", "select", "lasso",
+                "zoom", "zoomin", "zoomout", "logomark",
+            ]
+        ),
+    )
+    return fig
+
+
+def drawDynamicsChart(
+    df: pd.DataFrame,
+    title: str = "",
+    window: int = 100,
+) -> go.Figure:
+    """Curves of forecast favourability for a dense matrix package."""
+    fig = go.Figure(layout_template="plotly_dark")
+    if df is None or df.empty:
+        fig.update_layout(
+            title="Нет данных динамики",
+            height=340,
+            margin=dict(t=50, l=10, r=10, b=10),
+        )
+        return fig
+
+    frame = df.sort_values("hist_back", ascending=False).copy()
+    x = float(frame["hist_back"].max()) - frame["hist_back"].astype(float)
+    specs = (
+        ("orderliness", "упорядоченность (1-entropy)", "rgba(99,199,255,1)", None),
+        ("coverage", "top-5 coverage h=2", "rgba(255,159,64,1)", None),
+        ("comochek_share", "доля комочка", "rgba(120,220,120,1)", "dot"),
+        ("relative_order", "relative_order M", "rgba(255,214,102,1)", None),
+        ("zone", "зона", "rgba(190,140,255,0.9)", "dash"),
+        ("rank_score", "реализованный rank-score", "rgba(255,99,132,1)", "dot"),
+    )
+    for column, label, color, dash in specs:
+        if column not in frame.columns:
+            continue
+        values = pd.to_numeric(frame[column], errors="coerce")
+        values = values.rolling(max(1, int(window)), min_periods=1).mean()
+        fig.add_scatter(
+            x=x,
+            y=values,
+            mode="lines",
+            name=label,
+            line=dict(color=color, width=2, dash=dash),
+            hovertemplate=(
+                f"{label}<br>hist_back=%{{customdata}}<br>"
+                "значение=%{y:.3f}<extra></extra>"
+            ),
+            customdata=frame["hist_back"],
+        )
+    fig.update_layout(
+        title=dict(
+            text=title or "Благоприятность прогноза, скользящее среднее",
+            x=0.01,
+            y=0.97,
+        ),
+        height=360,
+        margin=dict(t=60, l=10, r=10, b=10),
+        xaxis=dict(title="окно (старые → новые)", showgrid=True),
+        yaxis=dict(title="0..1", range=[-0.02, 1.02], showgrid=True),
+        legend=dict(orientation="h", yanchor="top", y=-0.22, x=0),
+        hovermode="x unified",
         modebar=dict(
             remove=[
                 "toimage", "pan", "select", "lasso",
