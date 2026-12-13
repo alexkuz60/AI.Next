@@ -3,10 +3,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import dash_mantine_components as dmc
-import pandas as pd
 from dash import dcc, html
 from dash_iconify import DashIconify
 
+import config
 import libdatas as ld
 
 ICON_NAMES = [
@@ -113,77 +113,17 @@ def fileInfoCard(
     )
 
 
-def _cellCount(value: object) -> int:
-    """Number of marker hits stored in one table cell."""
-    if isinstance(value, (list, tuple)):
-        return len(value)
-    return 0 if value == "" else 1
-
-
-def mrTableData(
-    df: pd.DataFrame,
-    win_track: int | None = None,
-    track_max_deep: Sequence[int] | None = None,
-) -> list:
-    """Build the markers table as dmc.Table children.
-
-    Track numbers start at 1, matching the track selector.  The row of the
-    winner track (``win_track``, 1-based) is highlighted.  ``track_max_deep``
-    holds the maximum event depth of every track (0-based index).  The footer
-    row sums the marker hits over all tracks.
-    """
+def dataTable(rows: Sequence[dict], columns: Sequence[tuple[str, str]]) -> dmc.Table:
+    """Compact table from a list of dicts and (key, title) columns."""
     head = dmc.TableThead(
-        dmc.TableTr(
-            [dmc.TableTh("track"), dmc.TableTh("max deep")]
-            + [dmc.TableTh(str(column)) for column in df.columns]
-        )
-    )
-    win_index = int(win_track) - 1 if win_track is not None else None
-    rows = []
-    for index, row in zip(df.index, df.values.tolist(), strict=True):
-        depth = (
-            ""
-            if track_max_deep is None
-            else str(int(track_max_deep[int(index)]))
-        )
-        cells = [str(int(index) + 1), depth] + [str(value) for value in row]
-        if win_index is not None and int(index) == win_index:
-            cells[0] = f"{ld.WIN_TRACK_ICON} {cells[0]}"
-            rows.append(
-                dmc.TableTr(
-                    [
-                        dmc.TableTd(cell, bg="violet.9", c="violet.1", fw=700)
-                        for cell in cells
-                    ]
-                )
-            )
-        else:
-            rows.append(dmc.TableTr([dmc.TableTd(cell) for cell in cells]))
-
-    totals = [
-        sum(_cellCount(value) for value in df[column].tolist())
-        for column in df.columns
-    ]
-    foot = dmc.TableTfoot(
-        dmc.TableTr(
-            [
-                dmc.TableTd(cell, fw=700)
-                for cell in ["total", ""] + [str(total) for total in totals]
-            ]
-        )
-    )
-    return [head, dmc.TableTbody(rows), foot]
-
-
-def historyTable(df: pd.DataFrame) -> dmc.Table:
-    """Compact table of aggregated marker statistics."""
-    head = dmc.TableThead(
-        dmc.TableTr([dmc.TableTh(str(column)) for column in df.columns])
+        dmc.TableTr([dmc.TableTh(title) for _, title in columns])
     )
     body = dmc.TableTbody(
         [
-            dmc.TableTr([dmc.TableTd(str(value)) for value in row])
-            for row in df.values.tolist()
+            dmc.TableTr(
+                [dmc.TableTd(str(row.get(key, ""))) for key, _ in columns]
+            )
+            for row in rows
         ]
     )
     return dmc.Table(
@@ -198,131 +138,8 @@ def historyTable(df: pd.DataFrame) -> dmc.Table:
     )
 
 
-def kpiCard(label: str, value: str) -> dmc.Paper:
-    """Small summary card for the history tab."""
-    return dmc.Paper(
-        [
-            dmc.Text(label, size="xs", c="dimmed"),
-            dmc.Text(value, size="lg", fw=700),
-        ],
-        p="sm",
-        radius="md",
-        withBorder=True,
-    )
-
-
-def format_duration(seconds: float) -> str:
-    """Format a duration in seconds for the history KPI cards."""
-    seconds = float(seconds or 0)
-    if seconds < 60:
-        return f"{seconds:.1f} с"
-    minutes, rest = divmod(seconds, 60)
-    if minutes < 60:
-        return f"{int(minutes)} мин {rest:.0f} с"
-    hours, minutes = divmod(int(minutes), 60)
-    return f"{hours} ч {minutes} мин"
-
-
-def historyContent(
-    summary: dict,
-    marker_df: pd.DataFrame,
-    fig_fav: object,
-    fig_depth: object,
-    *,
-    freq_df: pd.DataFrame | None = None,
-    combo_df: pd.DataFrame | None = None,
-    deep_df: pd.DataFrame | None = None,
-    clusters_df: pd.DataFrame | None = None,
-    forward_df: pd.DataFrame | None = None,
-    dynamics_df: pd.DataFrame | None = None,
-    fig_dynamics: object | None = None,
-    runs_df: pd.DataFrame | None = None,
-) -> list:
-    """Build the history tab body: KPIs, charts, marker and check tables."""
-    cards = dmc.SimpleGrid(
-        cols=6,
-        spacing="sm",
-        children=[
-            kpiCard("Матриц в базе", str(summary.get("matrices", 0))),
-            kpiCard("Маркеров в словаре", str(summary.get("markers", 0))),
-            kpiCard("Вхождений", str(summary.get("occurrences", 0))),
-            kpiCard("Победителей размечено", str(summary.get("winners", 0))),
-            kpiCard("Прогонов", str(summary.get("runs", 0))),
-            kpiCard("Общее время", format_duration(summary.get("total_sec", 0))),
-        ],
-    )
-    sections = [
-        cards,
-        dmc.Grid(
-            [
-                dmc.GridCol(
-                    dcc.Loading(
-                        dcc.Graph(figure=fig_fav, config=GRAPH_CONFIG),
-                        type="circle",
-                    ),
-                    span=6,
-                ),
-                dmc.GridCol(
-                    dcc.Loading(
-                        dcc.Graph(figure=fig_depth, config=GRAPH_CONFIG),
-                        type="circle",
-                    ),
-                    span=6,
-                ),
-            ],
-            gutter="sm",
-        ),
-    ]
-    if fig_dynamics is not None:
-        sections.append(
-            dcc.Loading(
-                dcc.Graph(figure=fig_dynamics, config=GRAPH_CONFIG),
-                type="circle",
-            )
-        )
-    items = [
-        dmc.AccordionItem(
-            [
-                dmc.AccordionControl("Маркеры и благоприятность"),
-                dmc.AccordionPanel(
-                    dmc.Box(historyTable(marker_df), style={"overflowX": "auto"})
-                ),
-            ],
-            value="markers",
-        )
-    ]
-    for title, table in (
-        ("Победители по признаку частотности", freq_df),
-        ("Комбинации частотностей по ордерам", combo_df),
-        ("Глубины события лучшего маркера", deep_df),
-        ("Кластеры благоприятности", clusters_df),
-        ("Чтение вперёд: hit-rate и отрыв", forward_df),
-        ("Динамика: multi-scale", dynamics_df),
-        ("Прогоны и время", runs_df),
-    ):
-        if table is None or table.empty:
-            continue
-        items.append(
-            dmc.AccordionItem(
-                [
-                    dmc.AccordionControl(title),
-                    dmc.AccordionPanel(
-                        dmc.Box(historyTable(table), style={"overflowX": "auto"})
-                    ),
-                ],
-                value=title,
-            )
-        )
-    sections.append(
-        dmc.Accordion(
-            items,
-            multiple=True,
-            value=[item.value for item in items],
-            variant="separated",
-            chevronPosition="left",
-        )
-    )
-    return sections
+def placeholder(text: str) -> dmc.Text:
+    return dmc.Text(text, size="xs", c="dimmed")
 
 
 def build_layout(
@@ -330,9 +147,6 @@ def build_layout(
     file_props: dict,
     calc_store: dict,
     fig_matrix: object,
-    fig_chances: object,
-    fig_prognosis: object,
-    mr_table: pd.DataFrame,
     filename: str,
     max_size: int,
     max_order: int,
@@ -345,10 +159,7 @@ def build_layout(
     deep_mode: int,
     sorted_flag: bool,
     calc_time: float,
-    matrix_hist: int = 100,
-    history_children: list | None = None,
     win_track: int | None = None,
-    track_max_deep: Sequence[int] | None = None,
 ) -> dmc.AppShell:
     """Build the full application layout."""
     order_selector = dmc.Select(
@@ -359,6 +170,16 @@ def build_layout(
         w=100,
         allowDeselect=False,
         id="id-order-select",
+    )
+
+    window_selector = dmc.Select(
+        data=[{"label": f"W {value}", "value": str(value)} for value in config.WINDOW_CHOICES],
+        value=str(config.STARTUP_WINDOW),
+        size="xs",
+        leftSection=DashIconify(icon="tabler:window-maximize"),
+        w=100,
+        allowDeselect=False,
+        id="id-window-select",
     )
 
     switch_sort = dmc.Switch(
@@ -391,33 +212,6 @@ def build_layout(
         leftSection=DashIconify(icon="ph:arrow-fat-lines-right-bold"),
         w=120,
         size="xs",
-    )
-
-    matrix_hist_input = dmc.NumberInput(
-        id="id-matrix-hist",
-        min=1,
-        max=max_size,
-        value=matrix_hist,
-        prefix="M-hist: ",
-        leftSection=DashIconify(icon="tabler:history"),
-        w=130,
-        size="xs",
-    )
-
-    but_collect = dmc.ActionIcon(
-        DashIconify(icon="tabler:database-plus"),
-        color="blue",
-        variant="filled",
-        n_clicks=0,
-        id="id-but-collect",
-    )
-
-    but_clear_db = dmc.ActionIcon(
-        DashIconify(icon="tabler:trash"),
-        color="red",
-        variant="light",
-        n_clicks=0,
-        id="id-but-clear-db",
     )
 
     scan_deep = dmc.NumberInput(
@@ -492,14 +286,6 @@ def build_layout(
         id="id-but-recalc",
     )
 
-    but_reset_off = dmc.ActionIcon(
-        DashIconify(icon="tabler:filter-off"),
-        color="yellow",
-        variant="light",
-        n_clicks=0,
-        id="id-but-reset-off",
-    )
-
     but_view_3d = dmc.ActionIcon(
         DashIconify(icon="mage:box-3d-scan"),
         color="green",
@@ -508,23 +294,13 @@ def build_layout(
         id="id-but-view-3d",
     )
 
-    but_view_foot_drawer = dmc.ActionIcon(
-        DashIconify(icon="majesticons:table-line"),
-        n_clicks=0,
-        id="id-but-view-foot-drawer",
-    )
-
     app_header = dmc.AppShellHeader(
         [
             dcc.Store(id="id-file-props-store", data=file_props),
             dcc.Store(id="id-calc-store", data=calc_store),
             dcc.Store(id="id-cell-store", data={}),
             dcc.Store(id="id-matrix-click-store"),
-            dcc.Store(id="id-chances-click-store"),
-            dcc.Store(
-                id="id-chances-gate-store",
-                data={"gate": None, "dim": False, "off": []},
-            ),
+            dcc.Store(id="id-facts-store", data={"open": False}),
             html.Div(id="id-layer-apply", style={"display": "none"}),
             html.Div(id="id-layer-save", style={"display": "none"}),
             dcc.Store(id="id-viewport", data={"h": 900}),
@@ -555,24 +331,21 @@ def build_layout(
                                     ),
                                     switch_sort,
                                     order_selector,
+                                    window_selector,
                                     history_back,
                                     scan_deep,
                                     matrix_size_input,
-                                    matrix_hist_input,
-                                    but_collect,
-                                    but_clear_db,
                                     track_selector,
                                     diff_mode_menu,
                                     switch_calc_matrix_f,
                                     but_recalc,
-                                    but_reset_off,
                                 ]
                             ),
                         ],
                         span="auto",
                     ),
                     dmc.GridCol(
-                        [dmc.Group([but_view_foot_drawer, but_view_3d], justify="flex-end")],
+                        [dmc.Group([but_view_3d], justify="flex-end")],
                         span="content",
                         offset=2,
                     ),
@@ -580,18 +353,6 @@ def build_layout(
             ),
         ],
         mx=10,
-    )
-
-    mr_table_component = dmc.Table(
-        id="id-mr-table",
-        striped=True,
-        highlightOnHover=True,
-        withTableBorder=True,
-        withColumnBorders=True,
-        children=mrTableData(mr_table, win_track, track_max_deep),
-        verticalSpacing=1,
-        horizontalSpacing=2,
-        fz=10,
     )
 
     error_alert = dmc.Alert(
@@ -613,26 +374,6 @@ def build_layout(
                 [dmc.Button("Закрыть", id="id-3d-close", variant="light")],
                 justify="flex-end",
                 mt="sm",
-            ),
-        ],
-    )
-
-    modal_clear_db = dmc.Modal(
-        id="id-clear-db-modal",
-        title="Очистить базу?",
-        opened=False,
-        children=[
-            dmc.Text(
-                "Все матрицы, маркеры и прогоны будут удалены безвозвратно.",
-                size="sm",
-            ),
-            dmc.Group(
-                [
-                    dmc.Button("Отмена", id="id-but-clear-cancel", variant="light"),
-                    dmc.Button("Очистить", id="id-but-clear-confirm", color="red"),
-                ],
-                justify="flex-end",
-                mt="md",
             ),
         ],
     )
@@ -705,9 +446,7 @@ def build_layout(
                         dmc.GridCol(
                             dmc.Stack(
                                 [
-                                    sectionHeader(
-                                        "Waves & Matrix", "id-but-toggle-graph"
-                                    ),
+                                    sectionHeader("Поле и матрица", "id-but-toggle-graph"),
                                     dmc.Collapse(
                                         dcc.Loading(
                                             dcc.Graph(
@@ -722,101 +461,10 @@ def build_layout(
                                         id="id-graph-collapse",
                                         opened=True,
                                     ),
-                                    dmc.Stack(
-                                        [
-                                            sectionHeader(
-                                                "Prognosis Analysis",
-                                                "id-but-toggle-prognosis",
-                                            ),
-                                            dmc.Collapse(
-                                                dmc.Stack(
-                                                    [
-                                                        dcc.Loading(
-                                                            dcc.Graph(
-                                                                figure=fig_prognosis,
-                                                                id="id-prognosis",
-                                                                style={
-                                                                    "height": "340px"
-                                                                },
-                                                                config=GRAPH_CONFIG,
-                                                            ),
-                                                            type="circle",
-                                                            delay_show=300,
-                                                        ),
-                                                    ],
-                                                    gap="xs",
-                                                ),
-                                                id="id-prognosis-collapse",
-                                                opened=True,
-                                            ),
-                                        ],
-                                        gap=2,
-                                    ),
                                 ],
                                 gap=2,
                             ),
-                            span=44,
-                        ),
-                        dmc.GridCol(
-                            dmc.Stack(
-                                [
-                                    sectionHeader("Next", "id-but-toggle-chances"),
-                                    dmc.Collapse(
-                                        dmc.Stack(
-                                            [
-                                                dmc.Group(
-                                                    [
-                                                        dmc.Checkbox(
-                                                            id="id-chances-all-orders",
-                                                            label="All orders",
-                                                            size="xs",
-                                                            checked=False,
-                                                            persistence=True,
-                                                            persistence_type="local",
-                                                        ),
-                                                        dmc.Switch(
-                                                            id="id-chances-bands",
-                                                            label="Полосы",
-                                                            size="xs",
-                                                            checked=True,
-                                                            persistence=True,
-                                                            persistence_type="local",
-                                                        ),
-                                                    ],
-                                                    justify="space-between",
-                                                    gap="xs",
-                                                    wrap="nowrap",
-                                                ),
-                                                dmc.MultiSelect(
-                                                    id="id-chances-methods",
-                                                    data=ld.chancesMethodsData(False),
-                                                    value=[ld.CHANCE_METHOD_TEST],
-                                                    size="xs",
-                                                    w="100%",
-                                                    clearable=False,
-                                                    hidePickedOptions=True,
-                                                    persistence=True,
-                                                    persistence_type="local",
-                                                    comboboxProps={"withinPortal": False},
-                                                ),
-                                                dcc.Loading(
-                                                    dcc.Graph(
-                                                        figure=fig_chances,
-                                                        id="id-chances",
-                                                    ),
-                                                    type="circle",
-                                                ),
-                                            ],
-                                            align="stretch",
-                                            gap="5",
-                                        ),
-                                        id="id-chances-collapse",
-                                        opened=True,
-                                    ),
-                                ],
-                                gap=2,
-                            ),
-                            span=5,
+                            span=49,
                         ),
                     ],
                     columns=50,
@@ -830,11 +478,7 @@ def build_layout(
                         [
                             dmc.Text("Подсказки", size="sm", fw=700),
                             dmc.Box(
-                                dmc.Text(
-                                    "Подсказки появятся после пересчёта",
-                                    size="xs",
-                                    c="dimmed",
-                                ),
+                                placeholder("Подсказки появятся после пересчёта"),
                                 id="id-hints",
                             ),
                         ],
@@ -847,115 +491,252 @@ def build_layout(
                     withBorder=True,
                     radius="md",
                 ),
-                dmc.Stack(
+                dmc.Grid(
                     [
-                        sectionHeader(
-                            "Relations Markers", "id-but-toggle-mr", opened=False
+                        dmc.GridCol(
+                            dcc.Loading(
+                                dcc.Graph(id="id-traj-path", style={"height": "320px"}, config=GRAPH_CONFIG),
+                                type="circle",
+                            ),
+                            span=6,
                         ),
-                        dmc.Collapse(
-                            mr_table_component,
-                            id="id-mr-collapse",
-                            opened=False,
+                        dmc.GridCol(
+                            dcc.Loading(
+                                dcc.Graph(id="id-traj-joint", style={"height": "260px"}, config=GRAPH_CONFIG),
+                                type="circle",
+                            ),
+                            span=6,
+                        ),
+                        dmc.GridCol(
+                            dcc.Loading(
+                                dcc.Graph(id="id-traj-comp", style={"height": "260px"}, config=GRAPH_CONFIG),
+                                type="circle",
+                            ),
+                            span=6,
+                        ),
+                        dmc.GridCol(
+                            dcc.Loading(
+                                dcc.Graph(id="id-traj-peaks", style={"height": "260px"}, config=GRAPH_CONFIG),
+                                type="circle",
+                            ),
+                            span=6,
                         ),
                     ],
-                    gap=2,
+                    gutter="sm",
                     ml=5,
+                    mr=5,
+                    mt="sm",
+                ),
+                dmc.Grid(
+                    [
+                        dmc.GridCol(
+                            dmc.Stack(
+                                [
+                                    dmc.Text("Сценарии и отмена", size="sm", fw=700),
+                                    dmc.Box(id="id-traj-scenarios"),
+                                ],
+                                gap=4,
+                            ),
+                            span=8,
+                        ),
+                        dmc.GridCol(
+                            dmc.Stack(
+                                [
+                                    dmc.Text("Решение на кадре", size="sm", fw=700),
+                                    dmc.Box(id="id-traj-decision"),
+                                ],
+                                gap=4,
+                            ),
+                            span=4,
+                        ),
+                    ],
+                    gutter="sm",
+                    ml=5,
+                    mr=5,
+                    mt="sm",
                     mb="sm",
                 ),
             ],
             gap="xs",
         ),
-        value="matrix",
-    )
-
-    history_controls = dmc.Group(
-        [
-            dmc.Select(
-                id="id-history-order",
-                data=[{"label": "All orders", "value": "all"}]
-                + [
-                    {"label": f"Order {i + 1}", "value": str(i + 1)}
-                    for i in range(max_order)
-                ],
-                value="all",
-                size="xs",
-                w=140,
-                allowDeselect=False,
-            ),
-            dmc.NumberInput(
-                id="id-history-min",
-                min=1,
-                max=1000,
-                value=10,
-                prefix="Min matrices: ",
-                w=170,
-                size="xs",
-            ),
-            dmc.ActionIcon(
-                DashIconify(icon="tabler:refresh"),
-                n_clicks=0,
-                id="id-but-history-refresh",
-                variant="light",
-            ),
-        ],
-        gap="sm",
-    )
-
-    history_placeholder = dmc.Stack(
-        [
-            dmc.Skeleton(height=64, radius="md"),
-            dmc.Text(
-                "Таблицы истории считаются при открытии вкладки History.",
-                size="sm",
-                c="dimmed",
-            ),
-        ],
-        gap="sm",
+        value="trajectories",
     )
 
     history_panel = dmc.TabsPanel(
-        dcc.Loading(
-            dmc.Stack(
-                [
-                    history_controls,
-                    dmc.Box(
-                        history_children
-                        if history_children is not None
-                        else history_placeholder,
-                        id="id-history-content",
-                    ),
-                ],
-                gap="sm",
-                pt="sm",
-            ),
-            type="circle",
-            delay_show=150,
-            overlay_style={
-                "background": "rgba(20,21,23,0.55)",
-                "backdropFilter": "blur(1px)",
-                "zIndex": 10,
-            },
+        dmc.Stack(
+            [
+                dmc.Group(
+                    [
+                        dmc.Select(
+                            id="id-history-frame",
+                            data=[],
+                            value=None,
+                            size="xs",
+                            w=220,
+                            placeholder="Кадр с решением",
+                            allowDeselect=False,
+                        ),
+                        dmc.Button(
+                            "Перейти к кадру",
+                            id="id-but-history-goto",
+                            size="compact-sm",
+                            variant="light",
+                            n_clicks=0,
+                        ),
+                        dmc.Button(
+                            "Открыть факты h1..3",
+                            id="id-but-history-facts",
+                            size="compact-sm",
+                            variant="light",
+                            n_clicks=0,
+                        ),
+                    ],
+                    gap="sm",
+                ),
+                dcc.Loading(
+                    dmc.Box(id="id-history-content"),
+                    type="circle",
+                    delay_show=150,
+                ),
+            ],
+            gap="sm",
+            pt="sm",
+            ml=5,
+            mr=5,
         ),
         value="history",
+    )
+
+    wave_panel = dmc.TabsPanel(
+        dmc.Stack(
+            [
+                dmc.Group(
+                    [
+                        dmc.NumberInput(
+                            id="id-wave-freq",
+                            value=0.125,
+                            min=0.0,
+                            max=0.5,
+                            step=0.005,
+                            prefix="f: ",
+                            size="xs",
+                            w=130,
+                        ),
+                        dmc.NumberInput(
+                            id="id-wave-window",
+                            value=32,
+                            min=4,
+                            max=240,
+                            step=1,
+                            prefix="L: ",
+                            size="xs",
+                            w=120,
+                        ),
+                        dmc.MultiSelect(
+                            id="id-wave-off",
+                            data=[{"label": f"Трек {i}", "value": str(i)} for i in range(1, 21)],
+                            value=[],
+                            size="xs",
+                            w=260,
+                            placeholder="Отключить треки",
+                            clearable=True,
+                            hidePickedOptions=True,
+                            comboboxProps={"withinPortal": False},
+                        ),
+                        dmc.Button(
+                            "Отключить и пересчитать",
+                            id="id-but-wave-disable",
+                            size="compact-sm",
+                            variant="light",
+                            n_clicks=0,
+                        ),
+                    ],
+                    gap="sm",
+                ),
+                dmc.Grid(
+                    [
+                        dmc.GridCol(
+                            dcc.Loading(
+                                dcc.Graph(id="id-wave-sums", style={"height": "300px"}, config=GRAPH_CONFIG),
+                                type="circle",
+                            ),
+                            span=6,
+                        ),
+                        dmc.GridCol(
+                            dcc.Loading(
+                                dcc.Graph(id="id-wave-phase", style={"height": "300px"}, config=GRAPH_CONFIG),
+                                type="circle",
+                            ),
+                            span=6,
+                        ),
+                    ],
+                    gutter="sm",
+                ),
+                dcc.Loading(
+                    dcc.Graph(id="id-wave-disable", style={"height": "260px"}, config=GRAPH_CONFIG),
+                    type="circle",
+                ),
+                dmc.Box(id="id-wave-card"),
+            ],
+            gap="sm",
+            pt="sm",
+            ml=5,
+            mr=5,
+        ),
+        value="wave",
+    )
+
+    observer_panel = dmc.TabsPanel(
+        dmc.Stack(
+            [
+                dmc.Group(
+                    [
+                        dmc.Select(
+                            id="id-observer-horizon",
+                            data=[{"label": f"h={value}", "value": str(value)} for value in (1, 2, 3)],
+                            value="1",
+                            size="xs",
+                            w=110,
+                            allowDeselect=False,
+                        ),
+                    ],
+                    gap="sm",
+                ),
+                dcc.Loading(
+                    dmc.Box(id="id-observer-content"),
+                    type="circle",
+                    delay_show=150,
+                ),
+            ],
+            gap="sm",
+            pt="sm",
+            ml=5,
+            mr=5,
+        ),
+        value="observer",
     )
 
     tabs = dmc.Tabs(
         [
             dmc.TabsList(
                 [
-                    dmc.TabsTab("Matrix", value="matrix"),
-                    dmc.TabsTab("History", value="history"),
+                    dmc.TabsTab("Траектории", value="trajectories"),
+                    dmc.TabsTab("История", value="history"),
+                    dmc.TabsTab("Волна", value="wave"),
+                    dmc.TabsTab("Наблюдатель", value="observer"),
                 ]
             ),
             matrix_panel,
             history_panel,
+            wave_panel,
+            observer_panel,
         ],
-        value="matrix",
+        value="trajectories",
         id="id-tabs",
         mt="xs",
     )
 
-    app_main = dmc.AppShellMain([error_alert, tabs, modal_3d, modal_clear_db])
+    app_main = dmc.AppShellMain([error_alert, tabs, modal_3d])
 
     return dmc.AppShell(
         [app_header, app_main],

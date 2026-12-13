@@ -79,34 +79,6 @@ class LRUCache:
         return len(self._items)
 
 
-class HistoryCache(LRUCache):
-    """LRU cache of rendered history tab bodies.
-
-    Entries stay valid until the marker database changes, so ``clear`` is
-    called after a collection run or a database wipe.
-    """
-
-
-class ChancesCache(LRUCache):
-    """LRU cache of per-order prognosis chances and cumulative tables.
-
-    Keyed by ``(upload_id, order, hist_back, matrix_size, sorted)``; the
-    checkbox that totals chances over all orders reuses these entries instead
-    of recomputing every order on each redraw.
-    """
-
-    def __init__(self, max_items: int = 64) -> None:
-        super().__init__(max_items)
-
-
-class PrognosisCache(LRUCache):
-    """LRU cache of winner-gap series per archive window.
-
-    The series depends only on the archive, matrix size and sorted flag, so it
-    survives order, depth, track and balance changes.
-    """
-
-
 class CalcCache:
     """LRU cache for computed cores, addressable by id or by parameter key."""
 

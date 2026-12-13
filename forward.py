@@ -1,6 +1,6 @@
-"""Чтение вперёд: комочек по матрице против победителя этой же матрицы.
+"""Чтение вперёд: временный кластер кандидатов по матрице против победителя этой же матрицы.
 
-Комочек строится по матрице в момент ``t``, победитель берётся из той же
+Временный кластер кандидатов строится по матрице в момент ``t``, победитель берётся из той же
 матрицы. Будущие строки в расчёт не попадают, поэтому hit-rate и отрыв лидера
 читаются вперёд, а не подгоняются задним числом.
 """
@@ -10,15 +10,17 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import config
-import libcore as lc
 import libdatas as ld
+
+HOMO_TOP_K = 11
+PACK_MATRIX_SIZE = 240
+HOMO_MAXIMA = 11
 
 
 def matrix_metrics(
     chances: list[float] | np.ndarray,
     winner_track: int | None,
-    top_k: int = config.HOMO_TOP_K,
+    top_k: int = HOMO_TOP_K,
 ) -> dict:
     """Hit in the positive comochek and the leader's gap over the runner-up.
 
@@ -27,8 +29,10 @@ def matrix_metrics(
     slots.  Ties are resolved by track number ascending.
     """
     values = np.asarray(chances, dtype=float)
-    top, comochek_size = lc.positive_top_tracks(values, top_k)
-    if values.size == 0 or comochek_size == 0:
+    order = np.argsort(-values, kind="stable")
+    positive = [int(index) for index in order if values[index] > 0]
+    comochek_size = len(positive)
+    if comochek_size == 0:
         return {
             "hit_top_k": 0,
             "leader_track": -1,
@@ -37,8 +41,7 @@ def matrix_metrics(
             "tie_flag": 0,
         }
 
-    order = np.argsort(-values, kind="stable")
-    positive = [int(index) for index in order if values[index] > 0]
+    top = {index + 1 for index in positive[: max(0, int(top_k))]}
     leader = positive[0]
     leader_value = float(values[leader])
     lower = next(
@@ -62,12 +65,41 @@ def matrix_metrics(
     }
 
 
+def _homo_chances(
+    sum_tracks: np.ndarray,
+    count: int = HOMO_MAXIMA,
+) -> list[float]:
+    """Chances of the last local maxima of both depth parities, normalised to one."""
+    rows, tracks = sum_tracks.shape
+    cells: list[tuple[int, int]] = []
+    for x in range(rows - 1, -1, -1):
+        deeps, counts = np.unique(sum_tracks[x], return_counts=True)
+        for index in range(deeps.size):
+            left = counts[index - 1] if index > 0 else -1
+            right = counts[index + 1] if index + 1 < deeps.size else -1
+            if counts[index] > left and counts[index] > right:
+                cells.append((x, int(deeps[index])))
+
+    weights = np.zeros(tracks, dtype=float)
+    total = 0
+    for x, deep in cells[: max(0, int(count))]:
+        passing = sum_tracks[x] == deep
+        hits = int(passing.sum())
+        if hits == 0:
+            continue
+        weights += passing
+        total += hits
+    if total == 0:
+        return [0.0] * tracks
+    return (weights / total).tolist()
+
+
 def forward_table(
     matrices: pd.DataFrame,
     data: np.ndarray,
-    matrix_size: int = config.PACK_MATRIX_SIZE,
+    matrix_size: int = PACK_MATRIX_SIZE,
     max_nums: int | None = None,
-    top_k: int = config.HOMO_TOP_K,
+    top_k: int = HOMO_TOP_K,
 ) -> pd.DataFrame:
     """Read every stored matrix forward and score the homo chances.
 
@@ -96,7 +128,7 @@ def forward_table(
         order_index = int(row.order_index)
         order_data = data[hist_back : hist_back + int(matrix_size), order_index]
         _, sum_tracks = ld.calcAllTracks(order_data, int(matrix_size), limit)
-        chances = ld.homo_chances(sum_tracks, count=config.HOMO_MAXIMA)
+        chances = _homo_chances(sum_tracks, count=HOMO_MAXIMA)
         winner = None if pd.isna(row.win_track) else int(row.win_track)
         metrics = matrix_metrics(chances, winner, top_k)
         rows.append(

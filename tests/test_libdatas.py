@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import libdatas as ld
+import trajectory as tj
 
 
 def test_calc_all_tracks_shapes_and_values() -> None:
@@ -34,18 +35,6 @@ def test_set_track_list_disables_off_tracks() -> None:
     assert [item["disabled"] for item in data] == [False, True, False, False]
     assert data[1]["label"] == f"{ld.WIN_TRACK_ICON} Track 2"
     assert ld.setTrackList(0, 3, 0)[0]["disabled"] is False
-
-
-def test_local_maxima_skips_off_tracks() -> None:
-    sum_tracks = np.array([[0, 0, 1, 2], [0, 0, 1, 2]])
-    assert ld.local_maxima(sum_tracks, 0, 11) == [(1, 0), (0, 0)]
-    assert ld.local_maxima(sum_tracks, 0, 11, off_tracks=[1]) == []
-
-
-def test_homo_prognosis_skips_off_tracks() -> None:
-    sum_tracks = np.array([[0, 0, 1], [0, 0, 2]])
-    assert ld.homoPrognosis(sum_tracks, [[0, 0]]) == [0.5, 0.5, 0.0]
-    assert ld.homoPrognosis(sum_tracks, [[0, 0]], off_tracks=[2, 3]) == [1.0, 0.0, 0.0]
 
 
 def test_calc_all_tracks_rejects_short_window() -> None:
@@ -124,55 +113,10 @@ def test_read_file_content_rejects_empty() -> None:
         ld.readFileContent("", False)
 
 
-def test_match_prognosis_nonzero(csv_4x20: np.ndarray) -> None:
-    import pipeline
-
-    core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
-    assert sum(core.chances) > 0
-    assert core.mr_table.shape[0] == 20
-
-
-def test_mr_table_cells_hold_depths(csv_4x20: np.ndarray) -> None:
-    import pipeline
-
-    core = pipeline.compute_core(csv_4x20[1:201, 0], 200, 20, 0, 0)
-    assert core.marker_occurrences
-    for occurrence in core.marker_occurrences:
-        cell = core.mr_table.at[occurrence.track, occurrence.marker_name]
-        assert cell != ""
-        assert occurrence.deep in cell
-
-
 def test_calc_inverse_matrix_shape() -> None:
     order_data = np.array([1, 2, 1, 3])
     matrix_f = ld.calcInverseMatrix(order_data[::-1], 4, 3, 3)
     assert matrix_f.shape == (3, 4)
-
-
-def test_homo_prognosis_shares_cells() -> None:
-    sum_tracks = np.zeros((3, 6), dtype=int)
-    sum_tracks[0] = [1, 1, 1, 1, 1, 1]
-    sum_tracks[1] = [2, 2, 0, 0, 0, 2]
-    sum_tracks[2] = [0, 0, 0, 0, 0, 3]
-
-    chances = ld.homoPrognosis(sum_tracks, [[0, 1], [1, 2], [2, 3]])
-
-    assert chances == pytest.approx([0.2, 0.2, 0.1, 0.1, 0.1, 0.3])
-
-
-def test_homo_prognosis_without_cells() -> None:
-    sum_tracks = np.zeros((2, 4), dtype=int)
-    assert ld.homoPrognosis(sum_tracks, []) == [0.0, 0.0, 0.0, 0.0]
-    assert ld.homoPrognosis(sum_tracks, [[9, 9]]) == [0.0, 0.0, 0.0, 0.0]
-
-
-def test_chances_methods_data_disables_homo() -> None:
-    assert [
-        item.get("disabled", False) for item in ld.chancesMethodsData(False)
-    ] == [False, True]
-    assert [
-        item.get("disabled", False) for item in ld.chancesMethodsData(True)
-    ] == [False, False]
 
 
 def test_extract_track_xy_stays_inside_matrix() -> None:
@@ -203,6 +147,14 @@ def test_read_file_content_keeps_raw_order() -> None:
     assert (rows, cols) == (2, 2)
 
 
+def test_content_checksum_matches_archive(tmp_path) -> None:
+    path = tmp_path / "a.csv"
+    path.write_text("1\t2\t3\t4\n5\t6\t7\t8\n", encoding="utf-8")
+    content = "data:text/csv;base64," + base64.b64encode(path.read_bytes()).decode()
+
+    assert ld.contentChecksum(content) == tj.load_archive(path).checksum
+
+
 def test_prepare_wave_fft_zero_levels_stay_zero() -> None:
     levels = np.array([[1, 1], [0, 0], [-1, -1], [0, 0]])
     data = ld.prepare_wave_fft_data(levels)
@@ -213,106 +165,3 @@ def test_prepare_wave_fft_zero_levels_stay_zero() -> None:
         assert np.all(fft_y[0, zero_rows] == 0)
 
 
-def test_pair_windows_shift_by_one_depth() -> None:
-    levels = np.array([[1, 10, 100], [2, 20, 200], [3, 30, 300], [4, 40, 400]])
-    waves = levels * 10
-
-    first, second = ld.pair_windows(levels, waves, 2, 0)
-
-    assert (first.deep, first.pair_role) == (0, 0)
-    assert first.level == (2, 3, 4)
-    assert (second.deep, second.pair_role) == (1, 1)
-    assert second.level == (30, 40, 40)
-
-
-def test_pair_windows_clamp_edges() -> None:
-    levels = np.array(
-        [[0, 10, 100], [1, 11, 101], [2, 12, 102], [3, 13, 103]]
-    )
-
-    first, second = ld.pair_windows(levels, levels, 0, 1)
-
-    assert first.level == (10, 10, 11)
-    assert second.level == (100, 101, 102)
-
-
-def test_pair_windows_drop_partner_on_last_depth() -> None:
-    levels = np.arange(12).reshape(4, 3)
-
-    windows = ld.pair_windows(levels, levels, 1, 2)
-
-    assert len(windows) == 1
-    assert windows[0].deep == 2
-
-
-def test_step_lengths_forward_and_last_repeat() -> None:
-    assert ld.step_lengths(np.array([2, 5, 9])) == [3, 4, 4]
-    assert ld.step_lengths(np.array([7])) == [0]
-    assert ld.step_lengths(np.array([])) == []
-
-
-def test_local_maxima_pick_last_bumps() -> None:
-    sum_tracks = np.array(
-        [
-            [0, 0, 0, 0],
-            [1, 1, 1, 2],
-            [1, 1, 1, 3],
-        ]
-    )
-    assert ld.local_maxima(sum_tracks, parity=None, count=11) == [
-        (2, 1),
-        (1, 1),
-        (0, 0),
-    ]
-    assert ld.local_maxima(sum_tracks, parity=None, count=2) == [
-        (2, 1),
-        (1, 1),
-    ]
-    assert ld.local_maxima(sum_tracks, parity=0, count=11) == [(0, 0)]
-    assert ld.local_maxima(sum_tracks, parity=1, count=11) == [
-        (2, 1),
-        (1, 1),
-    ]
-
-
-def test_local_maxima_filters_depth_parity_not_track_parity() -> None:
-    sum_tracks = np.array(
-        [
-            [0, 0, 1, 1],
-            [0, 1, 1, 2],
-        ]
-    )
-    assert ld.local_maxima(sum_tracks, parity=0, count=11) == []
-    assert ld.local_maxima(sum_tracks, parity=1, count=11) == [(1, 1)]
-
-
-def test_homo_chances_sum_to_one() -> None:
-    sum_tracks = np.array(
-        [
-            [0, 0, 0, 0],
-            [1, 1, 1, 2],
-            [1, 1, 1, 3],
-        ]
-    )
-    chances = ld.homo_chances(sum_tracks, parity=None, count=2)
-    assert len(chances) == 4
-    assert abs(sum(chances) - 1.0) < 1e-12
-    assert chances[3] == 0.0
-
-    even = ld.homo_chances(sum_tracks, parity=0, count=2)
-    assert even == [0.25, 0.25, 0.25, 0.25]
-
-
-def test_match_prognosis_marks_every_zone() -> None:
-    levels = np.array(
-        [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [1, 1, 1, 1]]
-    )
-    zones = [np.array([1, 2])]
-
-    result = ld.matchPrognosis(levels, levels, zones, 2)
-
-    assert result.zones_total == 2
-    assert result.zones_marked == 2
-    assert result.pairs_skipped == 0
-    assert len(result.occurrences) == 4
-    assert {occ.pair_role for occ in result.occurrences} == {0, 1}

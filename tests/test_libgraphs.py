@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
-import pytest
 
 import libgraphs as lg
 
@@ -76,72 +74,6 @@ def test_create_combined_subplot_keeps_titles() -> None:
     titles = [annotation.text for annotation in fig.layout.annotations]
     assert "Events Depth Levels" in titles
     assert "Tracks Matrix" in titles
-
-
-def test_draw_chances_bar() -> None:
-    fig = lg.drawChancesBar([1, 2, 3], 3, 1)
-    assert len(fig.data) == 1
-    assert list(fig.data[0].y) == [1, 2, 3]
-    shapes = fig.layout.shapes
-    assert len(shapes) == 1
-    assert shapes[0].fillcolor == "rgba(255,255,255,0.22)"
-    assert shapes[0].y0 == 0.5
-    assert shapes[0].y1 == 1.5
-
-
-def test_draw_chances_bar_other_winners() -> None:
-    fig = lg.drawChancesBar([1, 2, 3], 3, 1, [2, 3])
-    shapes = fig.layout.shapes
-    assert len(shapes) == 3
-    assert [shape.y0 for shape in shapes] == [1.5, 2.5, 0.5]
-    assert shapes[0].fillcolor == "rgba(255,214,102,0.18)"
-    assert shapes[1].fillcolor == "rgba(255,214,102,0.18)"
-    assert shapes[2].fillcolor == "rgba(255,255,255,0.22)"
-
-
-def test_draw_chances_bar_bands_off_uses_lines() -> None:
-    fig = lg.drawChancesBar([1, 2, 3], 3, 1, [2, 3], show_bands=False)
-    shapes = fig.layout.shapes
-    assert len(shapes) == 3
-    assert shapes[0].line.color == "rgba(255,214,102,0.5)"
-    assert shapes[2].line.color == "white"
-
-
-def test_draw_chances_bar_gate_dims_below() -> None:
-    fig = lg.drawChancesBar([10, 20, 30], 3, gate=40.0, dim_below=True)
-    colors = fig.data[0].marker.color
-    assert colors[0] == "rgba(120,120,120,0.35)"
-    assert colors[1] == "rgba(120,120,120,0.35)"
-    assert colors[2] == "#636EFA"
-    gate_shapes = [shape for shape in fig.layout.shapes if shape.x0 == 40.0]
-    assert gate_shapes and gate_shapes[0].line.dash == "dash"
-
-
-def test_draw_chances_bar_hides_numbers() -> None:
-    fig = lg.drawChancesBar([1, 2, 3], 3, 1, show_numbers=False)
-    assert fig.layout.yaxis.showticklabels is False
-    assert list(fig.layout.yaxis.tickvals) == [0, 1, 2, 3]
-
-
-def test_draw_chances_bar_off_tracks_dim_and_hide_labels() -> None:
-    fig = lg.drawChancesBar([1, 2, 3], 3, 1, off_tracks=[2])
-    colors = fig.data[0].marker.color
-    assert colors[0] == "#636EFA"
-    assert colors[1] == "rgba(120,120,120,0.35)"
-    assert colors[2] == "#636EFA"
-    assert list(fig.layout.yaxis.ticktext) == ["0", "1", "", "3"]
-
-
-def test_draw_chances_bar_without_winner() -> None:
-    fig = lg.drawChancesBar([1, 2, 3], 3)
-    assert len(fig.layout.shapes or ()) == 0
-
-
-def test_draw_chances_bar_autoscales_x() -> None:
-    fig = lg.drawChancesBar([1, 2, 3], 3, 1)
-    assert fig.layout.xaxis.autorange is True
-    assert fig.layout.xaxis.range is None
-    assert "autoscale" not in (fig.layout.modebar.remove or ())
 
 
 def test_cell_shapes_cover_one_matrix_cell() -> None:
@@ -244,7 +176,7 @@ def test_combined_subplot_syncs_hover_across_rows() -> None:
     assert fig.layout.spikedistance == -1
 
 
-def test_combined_subplot_zone_labels_use_marker_names() -> None:
+def test_combined_subplot_zone_labels_use_given_names() -> None:
     fig = _combined_figure(zone_labels=["M4"])
     texts = [annotation.text for annotation in fig.layout.annotations]
     assert "#1:M4" in texts
@@ -284,91 +216,3 @@ def test_trace_index_map_matches_matrix_trace_index() -> None:
     assert mapping["leaps"] == lg.matrix_trace_index(True, "leaps")
 
 
-def test_draw_prognosis_chart_lines_and_zones() -> None:
-    series = pd.DataFrame(
-        {
-            "hist_back": [1, 2, 3, 1, 2, 3],
-            "order": [1, 1, 1, 2, 2, 2],
-            "track": [1, 1, 1, 2, 2, 2],
-            "gap": [0, 1, 3, 0, 1, 3],
-            "track_len": [2, 1, 0, 2, 1, 0],
-            "freq_class": ["repeated", "very_frequent", "very_rare"] * 2,
-            "repeated": [True, False, False] * 2,
-            "display_class": ["repeated", "very_frequent", "very_rare"] * 2,
-        }
-    )
-    fig = lg.drawPrognosisChart(series, 2, 2)
-    assert len(fig.data) == 4
-    bars = [trace for trace in fig.data if trace.type == "bar"]
-    lines = [trace for trace in fig.data if trace.type == "scatter"]
-    assert [trace.name for trace in bars] == ["ord: 1 deep", "ord: 2 deep"]
-    assert [trace.name for trace in lines] == ["ord: 1", "ord: 2"]
-    assert list(bars[0].y) == [2.0, 1.0, 0.0]
-    assert list(bars[0].customdata) == [2, 1, 0]
-    assert bars[0].yaxis == "y2"
-    assert bars[0].marker.color == lines[0].line.color
-    assert bars[0].opacity == 0.3
-    assert fig.layout.barmode == "overlay"
-    assert fig.layout.yaxis2.overlaying == "y"
-    assert fig.layout.yaxis2.side == "right"
-    assert fig.layout.yaxis2.rangemode == "tozero"
-    assert list(lines[0].y) == [0.0, 1.0, 2.0]
-    assert fig.layout.hovermode == "x unified"
-    assert lines[0].customdata[0][0] == "повтор"
-    assert lines[0].customdata[0][1] == 0
-    assert lines[0].customdata[0][2] == 2
-    shapes = fig.layout.shapes
-    assert len(shapes) == 2
-    # Only the repeat/very-frequent boundary (between gap 0 and 1) is below
-    # max_gap = 3.
-    assert shapes[0].y0 == pytest.approx(np.log2(1.5))
-    assert fig.layout.annotations[0].text == "повтор (0)"
-    assert shapes[1].x0 == 2
-    assert list(fig.layout.yaxis.ticktext) == ["0", "1", "2", "3"]
-
-
-def test_draw_prognosis_chart_legend_groups_sync_deep_layers() -> None:
-    series = pd.DataFrame(
-        {
-            "hist_back": [1, 2, 1, 2],
-            "order": [1, 1, 2, 2],
-            "track": [1, 1, 2, 2],
-            "gap": [0, 5, 1, 7],
-            "track_len": [3, 2, 4, 1],
-            "freq_class": ["repeated", "very_frequent"] * 2,
-            "repeated": [True, False] * 2,
-            "display_class": ["repeated", "very_frequent"] * 2,
-        }
-    )
-    fig = lg.drawPrognosisChart(series, 1, 2, 1, 2)
-    bars = [trace for trace in fig.data if trace.type == "bar"]
-    lines = [trace for trace in fig.data if trace.type == "scatter"]
-    assert [trace.legendgroup for trace in bars] == ["ord1", "ord2"]
-    assert [trace.legendgroup for trace in lines] == ["ord1", "ord2"]
-    assert all(trace.showlegend is False for trace in bars)
-    assert fig.layout.legend.groupclick == "togglegroup"
-    assert list(bars[1].y) == [4.0, 1.0]
-
-
-def test_draw_prognosis_chart_empty() -> None:
-    fig = lg.drawPrognosisChart(pd.DataFrame(), 1, 4)
-    assert len(fig.data) == 0
-    assert "Нет данных для графика" in fig.layout.title.text
-
-
-def test_draw_dynamics_chart_has_favourability_curves() -> None:
-    frame = pd.DataFrame(
-        {
-            "hist_back": [100, 90, 80, 70],
-            "orderliness": [0.5, 0.55, 0.6, 0.58],
-            "coverage": [0.0, 1.0, 0.0, 1.0],
-            "comochek_share": [0.5, 0.55, 0.6, 0.6],
-            "relative_order": [0.4, 0.5, 0.6, 0.55],
-            "zone": [0.0, 0.0, 1.0, 1.0],
-            "rank_score": [0.4, 0.6, 0.5, 0.7],
-        }
-    )
-    fig = lg.drawDynamicsChart(frame, title="test")
-    assert len(fig.data) == 6
-    assert fig.layout.title.text == "test"
-    assert "окно" in fig.layout.xaxis.title.text

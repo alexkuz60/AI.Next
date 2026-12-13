@@ -2,15 +2,13 @@ from __future__ import annotations
 
 import base64
 import csv
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+import hashlib
+from collections.abc import Sequence
 
 import numpy as np
-import pandas as pd
 from scipy.signal.windows import gaussian
 
 import config
-import libcore as lc
 
 # ── CSV loading helpers ──────────────────────────────────────────────────────
 
@@ -74,12 +72,8 @@ def apply_sort(data: np.ndarray, sorted_flag: bool) -> np.ndarray:
     return np.sort(data, axis=1) if sorted_flag else data
 
 
-def readFileContent(content: str, sorted: bool) -> tuple[np.ndarray, int, int]:
-    """Decode a base64-encoded CSV upload and return the raw data array.
-
-    The ``sorted`` argument is kept for callers written before the single
-    sorting point; sorting is applied later through :func:`apply_sort`.
-    """
+def _decode_upload(content: str) -> str:
+    """Decode a base64 data-URL upload into the text of the archive."""
     if not content or "," not in content:
         raise ValueError("Пустой файл")
 
@@ -94,31 +88,29 @@ def readFileContent(content: str, sorted: bool) -> tuple[np.ndarray, int, int]:
 
     if len(decoded) > config.MAX_UPLOAD_MB * 1024 * 1024:
         raise ValueError(f"Файл больше {config.MAX_UPLOAD_MB:g} МБ")
+    return decoded.decode("utf-8-sig")
 
-    arr_data = _parse_numeric_csv(decoded.decode("utf-8-sig"))
+
+def readFileContent(content: str, sorted: bool) -> tuple[np.ndarray, int, int]:
+    """Decode a base64-encoded CSV upload and return the raw data array.
+
+    The ``sorted`` argument is kept for callers written before the single
+    sorting point; sorting is applied later through :func:`apply_sort`.
+    """
+    arr_data = _parse_numeric_csv(_decode_upload(content))
     matrix_max, max_order = arr_data.shape
 
     return arr_data, matrix_max, max_order
 
 
+def contentChecksum(content: str) -> str:
+    """Checksum of an uploaded archive in the same form the journal stores."""
+    return hashlib.sha256(_decode_upload(content).encode("utf-8")).hexdigest()
+
+
 # ── Track helpers ────────────────────────────────────────────────────────────
 
 WIN_TRACK_ICON = "🏆"
-
-CHANCE_METHOD_TEST = "test-marker"
-CHANCE_METHOD_HOMO = "homo"
-
-
-def chancesMethodsData(has_cells: bool) -> list[dict]:
-    """Options of the prognosis methods multiselect.
-
-    ``Homo's`` is built from the picked matrix cells, so it stays disabled
-    while the matrix has no marks.
-    """
-    return [
-        {"label": "Test-Marker", "value": CHANCE_METHOD_TEST},
-        {"label": "Homo's", "value": CHANCE_METHOD_HOMO, "disabled": not has_cells},
-    ]
 
 
 def setTrackList(
@@ -267,10 +259,10 @@ def calcAllTracks(
     """Build one-hot and cumulative-sum track matrices.
 
     ``off_tracks`` (1-based) are zeroed before the cumulative sum, so a disabled
-    track contributes nothing to the waves or the chances.  Their columns stay
-    in place (the track numbering must not shift), so everything that bins the
-    depths — the passport, the homo chances — has to skip them with
-    :func:`active_tracks`; otherwise the zeros pile up at deep 0.
+    track contributes nothing to the waves.  Their columns stay in place (the
+    track numbering must not shift), so everything that bins the depths — the
+    passport — has to skip them with :func:`active_tracks`; otherwise the zeros
+    pile up at deep 0.
     """
     order_data = np.asarray(order_data)
     if order_data.ndim != 1:
@@ -385,284 +377,6 @@ def calcWavesForDeepLevels(passport: np.ndarray, max_deep: int) -> tuple[np.ndar
     levels = passport - next_val
     diff_waves = passport - levels
     return levels, diff_waves
-
-
-# ── Prognosis ────────────────────────────────────────────────────────────────
-
-PAIR_SHIFT = 1
-
-
-@dataclass(frozen=True, slots=True)
-class PairWindow:
-    """One marker window of a transition zone pair."""
-
-    deep: int
-    pair_role: int
-    level: tuple[int, int, int]
-    wave: tuple[int, int, int]
-
-
-def pair_windows(
-    matrix_levels: np.ndarray,
-    diff_waves: np.ndarray,
-    x: int,
-    deep: int,
-    shift: int = PAIR_SHIFT,
-) -> tuple[PairWindow, ...]:
-    """Read the two marker windows of one transition zone.
-
-    Role ``0`` is the zone depth ``deep`` read at ``[x-1, x, x+1]``; role ``1``
-    is ``deep + 1`` read at ``[x, x+1, x+2]``, i.e. the same history shifted one
-    sample forward.  Indices are clamped to the matrix bounds, so the edges
-    repeat the border sample instead of wrapping around.  The partner window is
-    dropped when ``deep + 1`` is outside ``diff_waves``.
-    """
-    rows = int(diff_waves.shape[0])
-    max_deep = int(diff_waves.shape[1])
-    windows: list[PairWindow] = []
-    for role in (0, 1):
-        level_deep = int(deep) + role
-        if level_deep >= max_deep:
-            break
-        start = int(x) - 1 + role * int(shift)
-        idx = [min(max(start + offset, 0), rows - 1) for offset in range(3)]
-        windows.append(
-            PairWindow(
-                deep=level_deep,
-                pair_role=role,
-                level=tuple(int(matrix_levels[i, level_deep]) for i in idx),
-                wave=tuple(int(diff_waves[i, level_deep]) for i in idx),
-            )
-        )
-    return tuple(windows)
-
-
-def step_lengths(zones: np.ndarray) -> list[int]:
-    """Distance from each zone to the next one; the last repeats the previous."""
-    count = len(zones)
-    if count == 0:
-        return []
-    if count == 1:
-        return [0]
-    steps = [int(zones[i + 1]) - int(zones[i]) for i in range(count - 1)]
-    return steps + [steps[-1]]
-
-
-@dataclass(slots=True)
-class PrognosisResult:
-    """Chances, marker table, raw marker hits and zone coverage of one matrix."""
-
-    chances: list[float]
-    mr_table: pd.DataFrame
-    occurrences: list[lc.MarkerOccurrence]
-    zones_total: int = 0
-    zones_marked: int = 0
-    pairs_skipped: int = 0
-
-
-def matchPrognosis(
-    diff_waves: np.ndarray,
-    matrix_levels: np.ndarray,
-    leaps_zones: list[np.ndarray],
-    max_nums: int,
-    marker_resolver: Callable[[lc.MarkerKey], lc.MarkerRef] | None = None,
-    with_table: bool = True,
-) -> PrognosisResult:
-    """Collect a marker pair for every transition zone and score the chances.
-
-    Every zone is marked, not only the zones where both waves change: the pair
-    covers a constant wave, a constant level and a plateau against a plateau.
-    ``chances`` keeps the old gate on the zone-depth window, so the metric still
-    measures how often both waves move together instead of turning into ``1.0``.
-
-    ``with_table=False`` skips the legacy marker-name table and the
-    ``add_matrix_if_not_exists`` scan.  The dense dynamics path needs only
-    ``chances`` and ``occurrences``; it must not build a per-x dictionary.
-    """
-    chances: list[float] = []
-    mr_list: list[np.ndarray] = []
-    mr_index: dict[bytes, str] = {}
-    mr_map: list[list[lc.MarkerHit]] = []
-    occurrences: list[lc.MarkerOccurrence] = []
-    zones_total = 0
-    zones_marked = 0
-    pairs_skipped = 0
-
-    tracks_num = len(leaps_zones)
-    max_deep = diff_waves.shape[1]
-
-    for tr in range(tracks_num):
-        track_zones = leaps_zones[tr]
-        n_zones = len(track_zones)
-        steps = step_lengths(track_zones)
-        deep = 1
-        signs_weight = 0
-        mr_track_map: list[lc.MarkerHit] = []
-
-        for zone_pos, zone in enumerate(track_zones):
-            if deep >= max_deep:
-                break
-            x = int(zone)
-            windows = pair_windows(matrix_levels, diff_waves, x, deep)
-            zones_total += 1
-            if len(windows) < 2:
-                pairs_skipped += 1
-            step_len = steps[zone_pos]
-            freq_class = lc.gap_freq_class(step_len)
-
-            for window in windows:
-                key = lc.marker_key(window.level, window.wave, window.deep)
-                if marker_resolver is not None:
-                    ref = marker_resolver(key)
-                    marker_id, mr_name = ref.id, ref.name
-                elif with_table:
-                    marker_id = None
-                    mr_name = lc.add_matrix_if_not_exists(
-                        mr_list,
-                        np.array([window.level, window.wave]),
-                        mr_index,
-                    )
-                else:
-                    marker_id = None
-                    mr_name = ""
-                if with_table:
-                    mr_track_map.append(
-                        lc.MarkerHit(deep=window.deep, name=mr_name)
-                    )
-                occurrences.append(
-                    lc.MarkerOccurrence(
-                        track=tr,
-                        zone_pos=zone_pos,
-                        deep=window.deep,
-                        marker_id=marker_id,
-                        marker_name=mr_name,
-                        matrix=(window.level, window.wave),
-                        deep_parity=window.deep % 2,
-                        pair_role=window.pair_role,
-                        step_len=step_len,
-                        freq_class=freq_class,
-                        key=key,
-                    )
-                )
-                if window.pair_role == 0:
-                    zones_marked += 1
-
-            if windows:
-                cp, cc, cn = windows[0].level
-                rp, rc, rn = windows[0].wave
-                if not (cp == cc == cn) and not (rp == rc == rn):
-                    signs_weight += 1
-
-            deep += 1
-
-        track_chance = signs_weight / n_zones if n_zones > 0 else 0.0
-        chances.append(track_chance)
-        if with_table:
-            mr_map.append(mr_track_map)
-
-    mr_table = (
-        lc.make_markers_map_with_indices(mr_map, max_nums - 1)
-        if with_table
-        else pd.DataFrame()
-    )
-    return PrognosisResult(
-        chances=chances,
-        mr_table=mr_table,
-        occurrences=occurrences,
-        zones_total=zones_total,
-        zones_marked=zones_marked,
-        pairs_skipped=pairs_skipped,
-    )
-
-
-def homoPrognosis(
-    sum_tracks: np.ndarray,
-    selected_cells: Sequence[Sequence[int]] = (),
-    off_tracks: Sequence[int] = (),
-) -> list[float]:
-    """Chances built from the picked matrix cells.
-
-    A cell ``[x, deep]`` is passed by every track whose cumulative count at row
-    ``x`` equals ``deep``.  Each cell hands out equal shares to the tracks that
-    pass through it, so a track crossing several picked cells collects a share
-    from each of them.  Disabled tracks are skipped: their zeroed column would
-    otherwise pass every ``deep=0`` cell.
-    """
-    rows, tracks = sum_tracks.shape
-    active = active_tracks(tracks, off_tracks)
-    weights = np.zeros(tracks, dtype=float)
-    total = 0
-    for cell in selected_cells:
-        x, deep = int(cell[0]), int(cell[1])
-        if not (0 <= x < rows and deep >= 0):
-            continue
-        passing = (sum_tracks[x] == deep) & active
-        count = int(passing.sum())
-        if count == 0:
-            continue
-        weights += passing
-        total += count
-    if total == 0:
-        return [0.0] * tracks
-    return (weights / total).tolist()
-
-
-def local_maxima(
-    sum_tracks: np.ndarray,
-    parity: int | None = None,
-    count: int = 11,
-    off_tracks: Sequence[int] = (),
-) -> list[tuple[int, int]]:
-    """Last bumps of the depth distribution, optionally of one parity.
-
-    At every row ``x`` all active tracks form a histogram over their
-    cumulative count (the depth).  A cell ``(x, deep)`` is a bump when its bin
-    is strictly above both neighbouring bins.  ``parity`` filters the **depth**
-    of the bump (``deep % 2``), not the track number; ``None`` keeps both
-    parities.  The result keeps the last ``count`` bumps by ``x``.  Disabled
-    tracks are left out of the histogram, so their zeroed column does not
-    create a bump at deep 0.
-    """
-    rows, tracks = sum_tracks.shape
-    active = active_tracks(tracks, off_tracks)
-    cells: list[tuple[int, int]] = []
-    for x in range(rows):
-        values = sum_tracks[x]
-        histogram: dict[int, int] = {}
-        for track in range(tracks):
-            if not active[track]:
-                continue
-            deep = int(values[track])
-            histogram[deep] = histogram.get(deep, 0) + 1
-        deeps = sorted(histogram)
-        for index, deep in enumerate(deeps):
-            if parity is not None and int(deep) % 2 != int(parity) % 2:
-                continue
-            left = histogram[deeps[index - 1]] if index > 0 else -1
-            right = histogram[deeps[index + 1]] if index + 1 < len(deeps) else -1
-            if histogram[deep] > left and histogram[deep] > right:
-                cells.append((x, deep))
-    cells.sort(key=lambda cell: cell[0], reverse=True)
-    return cells[: max(0, int(count))]
-
-
-def homo_chances(
-    sum_tracks: np.ndarray,
-    parity: int | None = None,
-    count: int = 11,
-    off_tracks: Sequence[int] = (),
-) -> list[float]:
-    """Chances of the last local maxima, normalised to one.
-
-    ``parity=None`` is the full comochek: bumps of both depth parities.
-    A concrete parity is kept for sensitivity checks only; display modes must
-    not choose it.
-    """
-    return homoPrognosis(
-        sum_tracks,
-        local_maxima(sum_tracks, parity, count, off_tracks),
-        off_tracks,
-    )
 
 
 # ── Inverse matrix ───────────────────────────────────────────────────────────
