@@ -491,7 +491,8 @@ def _ready_run() -> ru.RunRef:
     finally:
         if conn is not None:
             conn.close()
-    assert run is not None
+    if run is None:
+        pytest.skip("нет готового запуска: журнал data/trajectory.db не собран")
     return run
 
 
