@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
+import pandas as pd
 
+import config
+import libcore as lc
 import libdatas as ld
 import libgraphs as lg
 
@@ -28,6 +31,10 @@ class CoreResult:
     matrix_levels: np.ndarray
     diff_waves: np.ndarray
     levels_fft: dict[int, dict[str, np.ndarray]]
+    chances: list[float]
+    homo_chances: list[float]
+    mr_table: pd.DataFrame
+    marker_occurrences: list[lc.MarkerOccurrence]
     matrix_h: np.ndarray
     matrix_f: np.ndarray | list
     calc_time: float
@@ -40,14 +47,18 @@ def compute_core(
     track_num: int,
     deep_mode: int,
     calc_f: bool = False,
+    marker_resolver: Callable[[lc.MarkerKey], lc.MarkerRef] | None = None,
     with_fft: bool = True,
     off_tracks: Sequence[int] = (),
+    with_prognosis: bool = False,
 ) -> CoreResult:
     """Compute all numeric data for one matrix window (no Plotly figures).
 
     ``with_fft=False`` skips the FFT preparation used only by the wave plot.
     ``off_tracks`` (1-based) thins the matrix: disabled tracks are dropped
-    before every downstream computation.
+    before every downstream computation.  The marker prognosis is computed when
+    a ``marker_resolver`` is supplied or ``with_prognosis`` is set, so the
+    interactive path does not pay for the legacy marker scan.
     """
     start = time.perf_counter()
 
@@ -62,6 +73,22 @@ def compute_core(
     heatmap_leaps, leaps_zones = ld.calcLeapPoints(passport_h, leap_points)
     matrix_levels, diff_waves = ld.calcWavesForDeepLevels(passport_h, max_deep)
     levels_fft = ld.prepare_wave_fft_data(matrix_levels) if with_fft else {}
+
+    if marker_resolver is not None or with_prognosis:
+        prognosis = ld.matchPrognosis(
+            diff_waves, matrix_levels, leaps_zones, max_nums, marker_resolver
+        )
+        chances = prognosis.chances
+        homo_chances = ld.homo_chances(
+            sum_tracks, count=config.HOMO_MAXIMA, off_tracks=off_tracks
+        )
+        mr_table = prognosis.mr_table
+        marker_occurrences = prognosis.occurrences
+    else:
+        chances = []
+        homo_chances = []
+        mr_table = pd.DataFrame()
+        marker_occurrences = []
 
     matrix_h = np.where(passport_h == 0, np.nan, passport_h.astype(float)).T
     matrix_f = (
@@ -89,6 +116,10 @@ def compute_core(
         matrix_levels=matrix_levels,
         diff_waves=diff_waves,
         levels_fft=levels_fft,
+        chances=chances,
+        homo_chances=homo_chances,
+        mr_table=mr_table,
+        marker_occurrences=marker_occurrences,
         matrix_h=matrix_h,
         matrix_f=matrix_f,
         calc_time=time.perf_counter() - start,

@@ -271,24 +271,6 @@ def register_callbacks(
         return opened, sectionChevron(opened), style
 
     @app.callback(
-        Output("id-3d-modal", "opened", allow_duplicate=True),
-        Output("id-3d-graph", "figure"),
-        Input("id-but-view-3d", "n_clicks"),
-        State("id-calc-store", "data"),
-        prevent_initial_call=True,
-    )
-    def view_3d_surface(n_clicks, calc_store):
-        return handle_3d(n_clicks, calc_store, calc_cache)
-
-    @app.callback(
-        Output("id-3d-modal", "opened", allow_duplicate=True),
-        Input("id-3d-close", "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def close_3d_modal(n_clicks):
-        return handle_close_3d(n_clicks)
-
-    @app.callback(
         Output("id-hints", "children"),
         Input("id-calc-store", "data"),
         State("id-file-props-store", "data"),

@@ -1,0 +1,2216 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex, nofollow">
+<title>Справочник XaosLab</title>
+<style>
+:root {
+    --bg: #141517;
+    --panel: #1a1b1e;
+    --panel-2: #202124;
+    --line: rgba(255, 255, 255, 0.09);
+    --text: #c1c2c5;
+    --muted: #8b8d91;
+    --head: #f1f3f5;
+    --accent: #748ffc;
+    --accent-strong: #4c6ef5;
+    --accent-2: #fab005;
+    --radius: 10px;
+    --maxw: 78ch;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.65 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    -webkit-text-size-adjust: 100%;
+}
+
+a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+a:hover {
+    color: #a5b4fc;
+}
+
+.sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.skip {
+    position: absolute;
+    left: 12px;
+    top: -48px;
+    z-index: 80;
+    padding: 8px 14px;
+    background: var(--accent-strong);
+    color: #ffffff;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.skip:focus {
+    top: 12px;
+    color: #ffffff;
+}
+
+.top {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding: 12px 24px;
+    background: rgba(20, 21, 23, 0.94);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(10px);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.mark {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #4c6ef5, #fab005);
+    color: #141517;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+}
+
+.eyebrow {
+    margin: 0;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+h1 {
+    margin: 2px 0 0;
+    font-size: 20px;
+    line-height: 1.2;
+    color: var(--head);
+}
+
+.search {
+    position: relative;
+    flex: 1 1 320px;
+    max-width: 460px;
+}
+
+.search input {
+    width: 100%;
+    padding: 9px 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--head);
+    font: inherit;
+    font-size: 14px;
+}
+
+.search input::placeholder {
+    color: var(--muted);
+}
+
+.search input:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.status {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.status.empty {
+    color: var(--accent-2);
+}
+
+.results {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 50;
+    width: min(540px, 92vw);
+    max-height: 62vh;
+    overflow: auto;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    background: #1f2023;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+}
+
+.results a {
+    display: block;
+    padding: 8px 10px;
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.results a:hover,
+.results a:focus {
+    background: rgba(116, 143, 252, 0.14);
+    color: var(--head);
+    outline: none;
+}
+
+.results .where {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.results mark {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: rgba(250, 176, 5, 0.28);
+    color: #ffe8a3;
+}
+
+.shell {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 32px;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 24px 24px 96px;
+}
+
+.toc {
+    position: sticky;
+    top: 84px;
+    align-self: start;
+    max-height: calc(100vh - 108px);
+    overflow: auto;
+    padding-right: 4px;
+}
+
+.toc-box {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    padding: 10px 12px;
+}
+
+.toc-box summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    list-style: none;
+}
+
+.toc-box summary::-webkit-details-marker {
+    display: none;
+}
+
+.toc-box summary::after {
+    content: "▾";
+    float: right;
+    color: var(--muted);
+}
+
+.toc-box[open] summary::after {
+    content: "▴";
+}
+
+.toc-list,
+.toc-sub {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.toc-sub {
+    margin-top: 2px;
+}
+
+.toc-list a {
+    display: block;
+    padding: 5px 8px;
+    border-left: 2px solid transparent;
+    border-radius: 0 6px 6px 0;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.35;
+}
+
+.toc-sub a {
+    padding-left: 20px;
+    font-size: 13px;
+}
+
+.toc-list a:hover {
+    color: var(--head);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.toc-list a.active {
+    color: var(--accent);
+    border-left-color: var(--accent);
+    background: rgba(116, 143, 252, 0.1);
+}
+
+main {
+    min-width: 0;
+    max-width: var(--maxw);
+}
+
+h2 {
+    margin: 40px 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    font-size: 22px;
+    line-height: 1.3;
+    color: var(--head);
+    scroll-margin-top: 96px;
+}
+
+h2:first-child {
+    margin-top: 0;
+}
+
+h3 {
+    margin: 28px 0 10px;
+    font-size: 17px;
+    line-height: 1.35;
+    color: var(--head);
+    scroll-margin-top: 96px;
+}
+
+p {
+    margin: 0 0 14px;
+}
+
+.lead {
+    font-size: 17px;
+    color: #d6d8db;
+}
+
+ol,
+ul {
+    margin: 0 0 16px;
+    padding-left: 22px;
+}
+
+li {
+    margin-bottom: 6px;
+    scroll-margin-top: 96px;
+}
+
+.term {
+    color: var(--accent);
+    text-decoration: none;
+    border-bottom: 1px dashed rgba(116, 143, 252, 0.55);
+    cursor: pointer;
+}
+
+.term:hover {
+    color: #dbe4ff;
+    border-bottom-color: #dbe4ff;
+}
+
+.term:focus-visible {
+    outline: 2px solid var(--accent-2);
+    outline-offset: 2px;
+    border-radius: 3px;
+    color: #dbe4ff;
+}
+
+#tip {
+    position: fixed;
+    z-index: 70;
+    max-width: 320px;
+    padding: 8px 10px;
+    background: #26272b;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    color: #e9ecef;
+    font-size: 13px;
+    line-height: 1.45;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.12s ease;
+    pointer-events: none;
+}
+
+#tip.on {
+    opacity: 1;
+    visibility: visible;
+}
+
+.table-wrap {
+    margin: 0 0 18px;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+th,
+td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    background: var(--panel-2);
+    color: var(--head);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+tbody tr:nth-child(even) {
+    background: rgba(255, 255, 255, 0.02);
+}
+
+tbody tr:last-child td {
+    border-bottom: none;
+}
+
+aside.note {
+    margin: 0 0 18px;
+    padding: 12px 16px;
+    border-left: 3px solid var(--accent-2);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: rgba(250, 176, 5, 0.07);
+    font-size: 14px;
+}
+
+aside.note p:last-child {
+    margin-bottom: 0;
+}
+
+figure {
+    margin: 0 0 20px;
+    padding: 16px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+figure svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+figcaption {
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+ol.flow {
+    counter-reset: flow;
+    display: grid;
+    gap: 12px;
+    margin: 0 0 20px;
+    padding: 0;
+    list-style: none;
+}
+
+ol.flow li {
+    counter-increment: flow;
+    position: relative;
+    margin: 0;
+    padding: 10px 14px 10px 48px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    font-size: 14px;
+}
+
+ol.flow li::before {
+    content: counter(flow);
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--accent-strong);
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+ol.flow li::after {
+    content: "";
+    position: absolute;
+    left: 22px;
+    bottom: -13px;
+    width: 2px;
+    height: 12px;
+    background: var(--line);
+}
+
+ol.flow li:last-child::after {
+    display: none;
+}
+
+dl {
+    margin: 0;
+}
+
+dt {
+    margin: 20px 0 0;
+    padding: 2px 4px;
+    margin-left: -4px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--head);
+    border-radius: 6px;
+    scroll-margin-top: 96px;
+}
+
+dd {
+    margin: 5px 0 0;
+    padding: 0 0 0 0;
+    scroll-margin-top: 96px;
+}
+
+.flash {
+    animation: flash 1.8s ease;
+}
+
+@keyframes flash {
+    0% {
+        background-color: rgba(250, 176, 5, 0.26);
+    }
+    100% {
+        background-color: transparent;
+    }
+}
+
+@media (max-width: 1023px) {
+    .shell {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+        padding: 16px 16px 72px;
+    }
+
+    .toc {
+        position: static;
+        max-height: none;
+        padding-right: 0;
+    }
+
+    .toc-box {
+        background: rgba(26, 27, 30, 0.97);
+        backdrop-filter: blur(8px);
+    }
+
+    .toc-box[open] .toc-list {
+        max-height: 52vh;
+        overflow: auto;
+    }
+
+    main {
+        max-width: none;
+    }
+
+    h2 {
+        scroll-margin-top: 120px;
+    }
+
+    h3,
+    dt,
+    dd,
+    li {
+        scroll-margin-top: 120px;
+    }
+
+    .top {
+        padding: 10px 16px;
+    }
+
+    .search {
+        max-width: none;
+    }
+
+    .results {
+        width: 100%;
+    }
+}
+
+@media (max-width: 560px) {
+    body {
+        font-size: 15px;
+    }
+
+    h1 {
+        font-size: 18px;
+    }
+
+    h2 {
+        font-size: 20px;
+    }
+
+    .mark {
+        width: 32px;
+        height: 32px;
+    }
+
+    th,
+    td {
+        padding: 8px 10px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    .flash {
+        animation: none;
+    }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="top">
+    <div class="brand">
+        <span class="mark" aria-hidden="true">XL</span>
+        <div>
+            <p class="eyebrow">XaosLab</p>
+            <h1>Справочник по расчёту траекторий</h1>
+        </div>
+    </div>
+    <div class="search">
+        <label class="sr" for="q">Поиск по справочнику</label>
+        <input id="q" type="search" placeholder="Поиск по тексту и заголовкам" autocomplete="off" spellcheck="false" aria-controls="q-results">
+        <p id="q-status" class="status" role="status" aria-live="polite"></p>
+        <ol id="q-results" class="results" hidden></ol>
+    </div>
+</header>
+<div class="shell">
+    <aside class="toc" aria-label="Оглавление">
+        <details class="toc-box" id="toc-box" open>
+            <summary>Оглавление</summary>
+            <nav id="toc"></nav>
+        </details>
+    </aside>
+    <main id="main">
+        <section id="start">
+            <h2 id="start-overview">Быстрый старт</h2>
+            <p class="lead">XaosLab читает архив числовых строк, строит по выбранному ордеру последовательность кадров и на каждом кадре определяет глубины треков, поле, волну, лидера и решение. Все величины вычисляются из файла; внешняя модель и обучение не используются.</p>
+            <p>Один кадр отвечает на вопрос, как распределены значения последних шагов окна и какой трек идёт первым. Решение на кадре — кандидат или отказ. Проверка решения выполняется на горизонте от одного до трёх шагов по факту, который появляется позже.</p>
+            <figure>
+                <svg viewBox="0 0 720 96" role="img" aria-labelledby="pipe-title pipe-desc">
+                    <title id="pipe-title">Путь данных в XaosLab</title>
+                    <desc id="pipe-desc">Пять этапов: архив, окно, кадр, поле и волна, решение.</desc>
+                    <defs>
+                        <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                            <path d="M0 0 L10 5 L0 10 z" fill="#748ffc"></path>
+                        </marker>
+                    </defs>
+                    <rect x="0" y="20" width="128" height="56" rx="10" fill="#202124" stroke="#3b3d42"></rect>
+                    <rect x="148" y="20" width="128" height="56" rx="10" fill="#202124" stroke="#3b3d42"></rect>
+                    <rect x="296" y="20" width="128" height="56" rx="10" fill="#202124" stroke="#3b3d42"></rect>
+                    <rect x="444" y="20" width="128" height="56" rx="10" fill="#202124" stroke="#3b3d42"></rect>
+                    <rect x="592" y="20" width="128" height="56" rx="10" fill="#202124" stroke="#3b3d42"></rect>
+                    <line x1="132" y1="48" x2="144" y2="48" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <line x1="280" y1="48" x2="292" y2="48" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <line x1="428" y1="48" x2="440" y2="48" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <line x1="576" y1="48" x2="588" y2="48" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <text x="64" y="53" text-anchor="middle" font-size="13" fill="#e9ecef">Архив</text>
+                    <text x="212" y="53" text-anchor="middle" font-size="13" fill="#e9ecef">Окно</text>
+                    <text x="360" y="53" text-anchor="middle" font-size="13" fill="#e9ecef">Кадр</text>
+                    <text x="508" y="53" text-anchor="middle" font-size="13" fill="#e9ecef">Поле и волна</text>
+                    <text x="656" y="53" text-anchor="middle" font-size="13" fill="#e9ecef">Решение</text>
+                </svg>
+                <figcaption>Путь данных: архив, окно, кадр, поле и волна, решение.</figcaption>
+            </figure>
+            <ol class="flow">
+                <li>Архив: строки значений и контрольная сумма файла.</li>
+                <li>Окно: последние W шагов, по ним считаются глубины.</li>
+                <li>Кадр: глубины, гистограмма, поле, пики и волна.</li>
+                <li>Лидер и решение: наибольшая волна, рост, ядро, кандидат или отказ.</li>
+                <li>Факт: значение события и лидеры на шаге t + h.</li>
+            </ol>
+            <h3 id="start-steps">Порядок работы</h3>
+            <ol>
+                <li>Загрузите архив: иконка файла в шапке открывает выбор CSV, рядом показаны имя файла, размер матрицы, число ордеров, число треков и время расчёта.</li>
+                <li>Выберите ордер в списке Order: он задаёт колонку архива.</li>
+                <li>Задайте окно W: 60, 120 или 240 шагов.</li>
+                <li>Задайте размер матрицы M-size и смещение H-back: смещение выбирает кадр t = N − H-back.</li>
+                <li>Выберите трек в списке и при необходимости включите Sorted: сортировка меняет порядок треков, расчёт идёт по исходному архиву.</li>
+                <li>Изменение параметров матрицы запускает пересчёт автоматически; кнопка пересчёта повторяет расчёт с текущими значениями.</li>
+                <li>Откройте вкладку и читайте карточки: они построены на выбранном кадре.</li>
+            </ol>
+            <h3 id="start-tabs">Маршрут по вкладкам</h3>
+            <p>Вкладки идут в порядке разбора: от матрицы к проверке решения.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Вкладка</th>
+                            <th>Что показывает</th>
+                            <th>С чего начать</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Траектории</td>
+                            <td>Матрица окна, путь, стыки, конкуренты, пики, сценарии и решение на кадре.</td>
+                            <td>Выберите ордер, окно и кадр, затем читайте карточку решения.</td>
+                        </tr>
+                        <tr>
+                            <td>История</td>
+                            <td>Решения прогона, сравнение процесса и события, факты на горизонтах 1–3, переход к кадру по номеру.</td>
+                            <td>Сверьте решение с прошлыми шагами и открытыми фактами.</td>
+                        </tr>
+                        <tr>
+                            <td>Волна</td>
+                            <td>Сумма путей с кратностью, локальная фаза по окну, вклад отключения треков.</td>
+                            <td>Посмотрите, из чего складывается волна и что меняет отключение.</td>
+                        </tr>
+                        <tr>
+                            <td>Наблюдатель</td>
+                            <td>Три способа выбора с бюджетом один, аналоги с созревшим исходом, контрпример.</td>
+                            <td>Сравните решение с аналогами без обращения к будущему.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <h3 id="start-controls">Элементы шапки</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Элемент</th>
+                            <th>Что задаёт</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Order</td>
+                            <td>Ордер: колонка архива, по которой строятся кадры.</td>
+                        </tr>
+                        <tr>
+                            <td>W</td>
+                            <td>Окно в шагах: 60, 120 или 240.</td>
+                        </tr>
+                        <tr>
+                            <td>Sorted</td>
+                            <td>Сортировка значений внутри каждой строки по возрастанию; карточки вкладок считаются по исходному архиву.</td>
+                        </tr>
+                        <tr>
+                            <td>M-size</td>
+                            <td>Число шагов матрицы по оси x.</td>
+                        </tr>
+                        <tr>
+                            <td>H-back</td>
+                            <td>Смещение кадра назад от последнего шага.</td>
+                        </tr>
+                        <tr>
+                            <td>M-deep</td>
+                            <td>Глубина разностного сдвига.</td>
+                        </tr>
+                        <tr>
+                            <td>Calc Matrix-F</td>
+                            <td>Расчёт разностной матрицы.</td>
+                        </tr>
+                        <tr>
+                            <td>Режим сдвига</td>
+                            <td>Stazis, Deep Y или Smart.</td>
+                        </tr>
+                        <tr>
+                            <td>Пересчёт</td>
+                            <td>Повторный расчёт с текущими значениями; изменение параметров пересчитывает матрицу само.</td>
+                        </tr>
+                        <tr>
+                            <td>Вики</td>
+                            <td>Эта страница, открывается в новой вкладке.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <h3 id="start-reading">Как читать справочник</h3>
+            <p>Термины в тексте выделены и ведут к определениям в глоссарии; при наведении и при переходе клавишей Tab показывается краткое определение. Поиск в шапке ищет по заголовкам и тексту, Enter переходит к первому совпадению, Escape очищает запрос. Ссылка на любой раздел или абзац сохраняется в адресе страницы.</p>
+            <aside class="note">
+                <p><strong>Имена в коде и в интерфейсе.</strong> В коде используются английские имена полей: order, track, window, gap, horizon. В интерфейсе и в этом справочнике те же величины названы по-русски: ордер, трек, окно, отрыв, горизонт. Оба имени приведены в определениях глоссария.</p>
+            </aside>
+        </section>
+        <section id="tab-trajectories">
+            <h2 id="tab-trajectories-title">Вкладка «Траектории»</h2>
+            <p class="lead">Вкладка собирает матрицу окна и карточку кадра: путь волны, стыки глубины, конкурентов, пики, сценарии и решение. Матрица считается из загруженного файла, карточки читаются из журнала прогона на шаге t = N − H-back.</p>
+            <p>Порядок чтения: шапка, матрица, подсказки, четыре графика, две таблицы. Ниже каждый элемент назван так, как он подписан в интерфейсе.</p>
+            <h3 id="traj-header">Шапка и общие органы управления</h3>
+            <p>Шапка видна на всех вкладках. Ордер, H-back, M-size, трек, Sorted, Calc Matrix-F и M-deep пересчитывают матрицу сразу; окно W меняет карточки вкладок, но не матрицу. Кнопка пересчёта повторяет расчёт с текущими значениями.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Орган</th>
+                            <th>Что задаёт</th>
+                            <th>Ограничения и поведение</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Иконка файла</td><td>Открывает выбор CSV и загружает архив.</td><td>При наведении карточка показывает «File name», «Matrix max size», «Orders», «Max tracks» и «Time calc» в секундах.</td></tr>
+                        <tr><td>Sorted</td><td>Сортирует значения внутри каждой строки по возрастанию.</td><td>Матрица считается по отсортированным строкам, карточки вкладок — по исходному архиву, поэтому при включении карточки недоступны.</td></tr>
+                        <tr><td>Order</td><td>Номер колонки архива, по которой строятся кадры.</td><td>Список содержит «Order 1» … «Order N» по числу колонок файла.</td></tr>
+                        <tr><td>W</td><td>Окно в шагах: 60, 120 или 240.</td><td>Окно задаёт, сколько последних шагов попадает в кадр; по умолчанию 240.</td></tr>
+                        <tr><td>H-back</td><td>Смещение кадра назад от последнего шага.</td><td>Кадр t = N − H-back; при t меньше окна карточка не определена.</td></tr>
+                        <tr><td>M-deep</td><td>Текущая глубина разностного сдвига.</td><td>Щелчок по матрице записывает сюда координату по оси глубин.</td></tr>
+                        <tr><td>M-size</td><td>Число шагов матрицы по оси x.</td><td>Не меньше 2 и не больше размера файла минус H-back.</td></tr>
+                        <tr><td>Track</td><td>Выбранный трек для линии, стыков и подсказок.</td><td>Трек-победитель отмечен значком кубка в списке.</td></tr>
+                        <tr><td>Режим сдвига</td><td>Меню «Deep shift mode»: Stazis, Deep Y, Smart mode.</td><td>Меню открывается наведением; выбранный режим хранится в свойствах файла.</td></tr>
+                        <tr><td>Calc Matrix-F</td><td>Включает расчёт разностной матрицы.</td><td>При включении в ряду матрицы появляется слой «Matrix-F».</td></tr>
+                        <tr><td>Пересчёт</td><td>Повторяет расчёт с текущими значениями.</td><td>Зелёная кнопка с иконкой калькулятора.</td></tr>
+                        <tr><td>Вики</td><td>Открывает эту страницу в новой вкладке.</td><td>Ссылка ведёт на /assets/wiki.html.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Ошибки показываются красным уведомлением «Ошибка» над вкладками: «Не удалось загрузить файл: …» при разборе CSV, «Файл не найден, загрузите CSV заново» после перезапуска сервера и «Ошибка пересчёта: …» при недопустимых параметрах. Пока ошибок нет, уведомление скрыто.</p>
+            <h3 id="traj-matrix">Поле и матрица: верхний ряд</h3>
+            <p>Заголовок ряда — «Events Depth Levels». Ось x — позиция шага внутри окна от 0 до M-size − 1; она связана с осью матрицы, поэтому масштаб обоих рядов общий. Ось y подписана «Wave value». Различие матрицы и траектории разобрано в разделе <a href="#theory-matrix-vs-track">Матрица и траектория</a>.</p>
+            <ul>
+                <li>«FFT > 0» — столбцы синего цвета: положительная часть логарифма модуля спектра по столбцу глубин.</li>
+                <li>«FFT < 0» — столбцы красного цвета: отрицательная часть того же спектра.</li>
+                <li>«w1» — красная линия со сплайном и заливкой: разностная волна на глубине, которая зависит от режима сдвига.</li>
+                <li>«w2» — голубая линия со сплайном и заливкой: волна уровней на текущей глубине.</li>
+            </ul>
+            <p>В режимах Stazis и Smart линия w1 берётся на текущей глубине, в режиме Deep Y — на глубине минус один, если глубина больше нуля. Спектр нормирован в диапазон от 0 до 1 по каждому столбцу и умножен на знак уровня, поэтому положительные и отрицательные значения разнесены по двум следам.</p>
+            <p>Легенда расположена горизонтально над графиком. Щелчок по имени следа скрывает или показывает его; состояние слоёв сохраняется в localStorage браузера и восстанавливается после перезагрузки страницы. Наведение показывает общую подсказку по x для всех следов ряда, вертикальная линия курсора проходит через оба ряда. На панели режима графика оставлены только автомасштаб и сброс масштаба.</p>
+            <h3 id="traj-matrix-row">Матрица: нижний ряд</h3>
+            <p>Заголовок ряда — «Tracks Matrix». Ось x — тот же шаг окна, диапазон расширен на один шаг в обе стороны; под рядом находится ползунок диапазона. Ось y подписана «Events deep» и направлена вниз: глубина 0 стоит сверху.</p>
+            <ul>
+                <li>«Matrix-H» — тепловая карта: значение ячейки равно числу треков на этой глубине в этом шаге, нули показаны пропусками, шкала Viridis без отдельной полосы.</li>
+                <li>«Matrix-F» — та же сетка, построенная по обратному порядку строк архива; слой появляется только при включённом Calc Matrix-F и рисуется с прозрачностью 0.75.</li>
+                <li>«Track #» — линия с маркерами: глубина выбранного трека по шагам окна.</li>
+                <li>«Leaps map» — квадраты с открытым контуром, цвет соответствует номеру трека по шкале rainbow; слой по умолчанию скрыт и включается в легенде.</li>
+            </ul>
+            <p>Жёлтая пунктирная горизонтальная линия отмечает текущую глубину M-deep. Оранжевые прямоугольники и пунктирные вертикальные линии отмечают зоны переходов выбранного трека, подписи «#N:xK» содержат номер зоны и координату шага. Белые прямоугольники отмечают выбранные ячейки.</p>
+            <p>Щелчок по ячейке матрицы записывает координату по оси глубин в M-deep и перерисовывает разностные волны. Щелчок с нажатой клавишей Ctrl или Cmd отмечает или снимает ячейку с координатами «шаг — глубина»; отметки хранятся отдельно по каждому ордеру и обрезаются при уменьшении M-size. Щелчки по остальным следам не обрабатываются.</p>
+            <h3 id="traj-splitter">Разделитель высот и пресеты</h3>
+            <p>Слева от графика расположена колонка с ручкой-разделителем, тремя кнопками «50», «65», «35» и скрытым вертикальным ползунком. Перетаскивание ручки задаёт долю нижнего ряда в пределах от 0.1 до 1.0, кнопки ставят значения 0.5, 0.65 и 0.35. Значение записывается в скрытый ползунок, поэтому пересчёт идёт тем же путём, что и при обычном изменении параметра.</p>
+            <p>Шеврон в заголовке «Поле и матрица» сворачивает ряд целиком; при свёрнутом ряде колонка разделителя скрывается, а заголовок остаётся на месте.</p>
+            <h3 id="traj-hints">Подсказки</h3>
+            <p>Панель «Подсказки» стоит под матрицей. Карточки собираются из состояния кадра и имеют цвет заголовка: «Состояние» — синий, «Ядро» — голубой, «Пики» — фиолетовый, «Сценарии» — оранжевый, «Срок» — серый.</p>
+            <ul>
+                <li>«Состояние»: шаг, событие, начало окна; лидер, волна лидера, отрыв и признак равенства; глубина и волна выбранного трека.</li>
+                <li>«Ядро»: состав ядра или запись «не подтверждено»; до четырёх подтверждённых эпизодов с номером линии, шагом рождения и непрерывностью.</li>
+                <li>«Пики»: до пяти пиков с глубиной, чётностью, высотой и участниками; при отсутствии пиков выводится одна строка.</li>
+                <li>«Сценарии»: до четырёх активных сценариев с условием отмены; карточка не появляется, если сценариев нет.</li>
+                <li>«Срок»: решение, кандидаты, горизонт от 1 до 3 и условие отмены — смена состава ядра или потеря первого места.</li>
+            </ul>
+            <p>Заглушки панели: «Подсказки появятся после пересчёта», «Подсказок нет для этого кадра» и жёлтое уведомление «Источник» с причиной недоступности карточки.</p>
+            <h3 id="traj-path">Путь волны и стыки глубины</h3>
+            <p>График «Путь волны и стыки глубины» показывает волну всех треков за отрезок до текущего кадра. Ось x подписана «t», ось y — «волна».</p>
+            <ul>
+                <li>Тонкие линии треков: цвет rgba(120, 170, 255, 0.85), толщина 1, прозрачность 0.35; в легенду не попадают.</li>
+                <li>Выбранный трек: жёлтая линия толщиной 2, подпись «трек N».</li>
+                <li>«стык глубины»: ромбы розового цвета размером 8 в точках, где глубина трека отличается от предыдущего шага.</li>
+            </ul>
+            <p>Наведение объединено по x: одна подсказка на все линии при общем шаге. Легенда расположена под графиком.</p>
+            <h3 id="traj-joint">Поле и стык трека</h3>
+            <p>График «Поле и стык трека N» сопоставляет три ряда одного трека. Ось x — «t», ось y — «значение» с нулевой линией.</p>
+            <ul>
+                <li>«поле» — голубая линия толщиной 2: значение поля на глубине трека.</li>
+                <li>«стык» — розовая пунктирная линия толщиной 2: вклад перехода между глубинами.</li>
+                <li>«Δ волны» — жёлтая линия толщиной 1: изменение волны к предыдущему шагу.</li>
+            </ul>
+            <p>Совпадение знаков поля и стыка означает, что переход и распределение глубин действуют в одну сторону; расхождение показывает, что волна трека держится на другом вкладе.</p>
+            <h3 id="traj-comp">Конкуренты и отрыв</h3>
+            <p>График «Конкуренты и отрыв» показывает борьбу за первое место. Ось x — «t», левая ось y — «волна», правая ось y — «отрыв» без сетки.</p>
+            <ul>
+                <li>«лидер» — жёлтая линия толщиной 2: волна первого места.</li>
+                <li>«соперник» — фиолетовая пунктирная линия толщиной 1: наибольшая волна среди треков ниже первого места.</li>
+                <li>«отрыв» — голубая линия толщиной 1 на правой оси: разница между волной лидера и волной соперника.</li>
+            </ul>
+            <p>Отрыв около нуля означает равенство или близкую борьбу; рост отрыва показывает, что первое место закрепляется.</p>
+            <h3 id="traj-peaks">Пики и ядро</h3>
+            <p>График «Пики и ядро t=...» показывает высоты пиков по глубинам. Ось x подписана «глубина», ось y — «высота», легенды нет. Правила ядра приведены в разделе <a href="#cls-core">Ядро</a>.</p>
+            <ul>
+                <li>Столбец на каждую глубину, где найден пик; высота равна значению поля в пике.</li>
+                <li>Цвет столбца: розовый для нечётной глубины, голубой для чётной.</li>
+                <li>Подсказка столбца содержит глубину, высоту и список участников пика.</li>
+                <li>Заголовок графика после двоеточия перечисляет состав ядра или содержит запись «нет».</li>
+            </ul>
+            <h3 id="traj-scenarios">Сценарии и отмена</h3>
+            <p>Таблица «Сценарии и отмена» перечисляет активные сценарии кадра. Заголовки столбцов: «вид», «трек», «с», «статус», «доказательства», «отмена».</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Столбец</th>
+                            <th>Значение</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>вид</td><td>Тип сценария: исчерпал, подавлен, обогнали, возврат.</td></tr>
+                        <tr><td>трек</td><td>Номер трека, к которому относится сценарий.</td></tr>
+                        <tr><td>с</td><td>Шаг, на котором сценарий начался.</td></tr>
+                        <tr><td>статус</td><td>«активен»: отменённые сценарии в карточку не попадают.</td></tr>
+                        <tr><td>доказательства</td><td>Список записей, на которых построен сценарий.</td></tr>
+                        <tr><td>отмена</td><td>Условие, при котором сценарий перестаёт действовать.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>При отсутствии активных сценариев выводится запись «Активных сценариев нет».</p>
+            <h3 id="traj-decision">Решение на кадре</h3>
+            <p>Таблица «Решение на кадре» содержит одну строку. Заголовки столбцов: «вид», «трек», «основание», «кандидаты», «горизонт».</p>
+            <ul>
+                <li>«вид» — тип решения, «трек» — выбранный трек или прочерк при отказе.</li>
+                <li>«основание» — причина выбора или отказа, «кандидаты» — список треков через запятую.</li>
+                <li>«горизонт» — число шагов, на котором решение проверяется.</li>
+            </ul>
+            <p>При отсутствии записи выводится текст «Решение на кадре не записано». Если карточка недоступна, вместо таблиц показывается уведомление «Источник» с причиной: нет готового запуска, запуск не завершён, архив изменился или включена сортировка. Условия выбора и отказа перечислены в разделе <a href="#cls-decision">Решение</a>, разбор кадра — в разделе <a href="#ex-decision">Решение и его проверка</a>.</p>
+        </section>
+        <section id="tab-history">
+            <h2 id="tab-history-title">Вкладка «История»</h2>
+            <p class="lead">Вкладка показывает записи прогона: сводку кадра, все решения запуска, сравнение процесса и события по горизонтам и факты на шагах t + 1 … t + 3. Данные читаются из журнала, расчёт не повторяется.</p>
+            <h3 id="hist-controls">Органы управления</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Элемент</th>
+                            <th>Что делает</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Список «Кадр с решением»</td><td>Содержит до 200 последних решений с указанным треком, у которых шаг не больше текущего. Подпись строки: «t=… · трек … · вид».</td></tr>
+                        <tr><td>Кнопка «Перейти к кадру»</td><td>Записывает в H-back значение «число строк архива минус выбранный шаг» и тем самым переводит все вкладки на этот кадр.</td></tr>
+                        <tr><td>Кнопка «Открыть факты h1..3»</td><td>Запоминает текущий кадр и раскрывает таблицу фактов; нажатие на другом кадре заменяет её.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Список кадров обновляется вместе с ордером, окном, смещением и сортировкой. Если выбранный кадр исчез из списка, выбор сбрасывается.</p>
+            <h3 id="hist-cards">Четыре карточки кадра</h3>
+            <p>Над таблицами стоят четыре карточки с подписями «Кадр», «Событие», «Лидер», «Решение».</p>
+            <ul>
+                <li>«Кадр» — шаг t в виде «t=…».</li>
+                <li>«Событие» — значение архива на этом шаге, то есть номер трека из выбранной колонки.</li>
+                <li>«Лидер» — треки первого места через запятую или прочерк.</li>
+                <li>«Решение» — «трек N» или «отказ», если решения нет или трек не выбран.</li>
+            </ul>
+            <h3 id="hist-decisions">Решения запуска</h3>
+            <p>Таблица «Решения запуска» группирует все решения прогона. Заголовки столбцов: «вид», «основание», «всего».</p>
+            <ul>
+                <li>«вид» — тип решения, «основание» — причина, «всего» — число записей с такой парой значений.</li>
+                <li>Сортировка идёт по виду и основанию, поэтому одинаковые причины стоят рядом.</li>
+            </ul>
+            <h3 id="hist-hits">Сравнение процесса и события</h3>
+            <p>Таблица «Сравнение процесса и события» считает исходы по горизонтам. Заголовки столбцов: «h», «исходов», «событие», «процесс».</p>
+            <ul>
+                <li>«h» — горизонт проверки, «исходов» — число проверенных решений на этом горизонте.</li>
+                <li>«событие» — сколько раз совпал исход события, «процесс» — сколько раз совпал исход процесса.</li>
+                <li>Счётчики относятся ко всему прогону, а не к текущему кадру.</li>
+            </ul>
+            <h3 id="hist-facts">Открытые факты h1..3</h3>
+            <p>Таблица «Открытые факты h1..3» появляется после нажатия кнопки и относится к кадру, на котором кнопка нажата. Заголовки столбцов: «h», «t», «трек», «созрел», «процесс», «событие».</p>
+            <ul>
+                <li>«h» — горизонт, «t» — шаг t + h, «трек» — трек исхода или прочерк.</li>
+                <li>«созрел» — «да», если шаг t + h не позже последнего кадра прогона, иначе «нет».</li>
+                <li>«процесс» и «событие» — «да», «нет» или прочерк, если исход ещё не записан.</li>
+            </ul>
+            <p>Заглушки: «Факты h1..3 для этого кадра ещё не созрели» и «Факты h1..3 открываются отдельно кнопкой «Открыть факты h1..3»». При недоступной карточке вместо всех блоков показывается уведомление «Источник». Правила проверки на горизонтах приведены в разделе <a href="#cls-horizons">Проверка на горизонтах</a>.</p>
+        </section>
+        <section id="tab-wave">
+            <h2 id="tab-wave-title">Вкладка «Волна»</h2>
+            <p class="lead">Вкладка разбирает волну на составные части: сумму положительных и отрицательных путей, локальную комплексную проекцию по трекам и разность поля после отключения участников. Все величины пересчитываются из журнала на текущем кадре.</p>
+            <h3 id="wave-controls">Органы управления</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Элемент</th>
+                            <th>Что задаёт</th>
+                            <th>Ограничения</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>f</td><td>Частота локальной проекции.</td><td>От 0 до 0.5 с шагом 0.005, по умолчанию 0.125.</td></tr>
+                        <tr><td>L</td><td>Длина окна проекции в шагах.</td><td>От 4 до 240, по умолчанию 32; для расчёта берётся не меньше 64 шагов истории.</td></tr>
+                        <tr><td>«Отключить треки»</td><td>Список треков от 1 до 20, которые исключаются из расчёта.</td><td>Список можно очистить; выбранные значения скрываются из выпадающего списка.</td></tr>
+                        <tr><td>«Отключить и пересчитать»</td><td>Строит разность поля и таблицу сравнения решений.</td><td>Без выбранных треков график остаётся пустым с заголовком «Отключение по запросу».</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <h3 id="wave-sums">Сумма путей</h3>
+            <p>График «Сумма путей: плюс и минус раздельно». Ось x — «t», ось y — «сумма» с нулевой линией.</p>
+            <ul>
+                <li>«плюс» — голубая линия толщиной 2 с заливкой до нуля: сумма положительных волн активных треков.</li>
+                <li>«минус» — розовая линия толщиной 2 с заливкой до нуля: сумма отрицательных волн.</li>
+                <li>«итого» — жёлтая пунктирная линия толщиной 1: сумма плюса и минуса.</li>
+            </ul>
+            <p>Раздельные стороны показывают, за счёт чего держится итог: рост плюса при неизменном минусе означает усиление положительных вкладов, а не смену знака. Формулы поля и волны приведены в разделе <a href="#theory-formulas">Формулы простыми словами</a>.</p>
+            <h3 id="wave-phase">Локальная фаза по трекам</h3>
+            <p>График «Локальная фаза по трекам». Ось x подписана «трек», левая ось y — «модуль», правая ось y — «фаза, рад» без сетки.</p>
+            <ul>
+                <li>Столбцы — модуль комплексной проекции по каждому треку.</li>
+                <li>Цвет столбца: жёлтый, если проекция интерпретируется, серый — если нет.</li>
+                <li>Ромбы фиолетового цвета — фаза в радианах на правой оси; при отсутствии фазы точка не рисуется.</li>
+            </ul>
+            <p>Проекция считается по окну L с весами «хэнн». Она не интерпретируется, если модуль ниже 0.25 или в окне меньше четырёх отсчётов; для таких треков фаза не показывается.</p>
+            <h3 id="wave-disable">Отключение участников</h3>
+            <p>График «Отключение по запросу» после нажатия кнопки получает заголовок «Отключены: …» со списком треков. Ось x — «глубина», ось y — «Δ поля» с нулевой линией.</p>
+            <ul>
+                <li>Столбец на каждую глубину: разность поля между расчётом без участников и полным расчётом.</li>
+                <li>Цвет столбца: розовый при отрицательной разности, голубой при неотрицательной.</li>
+            </ul>
+            <p>Отключение выполняется полным пересчётом траектории без выбранных треков, а не вычитанием готовой кривой.</p>
+            <h3 id="wave-card">Сводка и таблица сравнения</h3>
+            <p>Под графиками стоит сводка кадра: строка «t=…: плюс …, минус …, итого …», строка «ячеек …, повтор …» и строка «кратность: …» со списком «глубина×число».</p>
+            <p>После отключения под сводкой появляется таблица с заголовками «решение до», «решение после», «трек до», «трек после», «изменилось», «сумма до», «сумма после». Столбец «изменилось» содержит «да», если пара «трек — вид решения» различается до и после отключения.</p>
+            <p>При недоступной карточке вместо графиков и сводки показывается уведомление «Источник» с причиной.</p>
+        </section>
+        <section id="tab-observer">
+            <h2 id="tab-observer-title">Вкладка «Наблюдатель»</h2>
+            <p class="lead">Вкладка сравнивает три способа выбора с бюджетом один, подбирает аналоги с созревшим исходом и показывает контрпример. Чтение идёт из журнала на текущем кадре; записи наблюдателя в интерфейсе не изменяются.</p>
+            <h3 id="obs-controls">Орган управления</h3>
+            <p>Список «h=1», «h=2», «h=3» задаёт горизонт, на котором проверяются аналоги и контрпример. По умолчанию выбран h=1. Смена горизонта пересобирает таблицы без изменения кадра.</p>
+            <h3 id="obs-methods">Три метода</h3>
+            <p>Первая таблица содержит по строке на метод. Заголовки столбцов: «метод», «трек», «основание», «кандидаты».</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Метод</th>
+                            <th>Правило выбора</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>исходное решение</td><td>Берётся решение кадра: трек, основание и кандидаты переносятся без изменений.</td></tr>
+                        <tr><td>агент кадра</td><td>Использует только лидера, рост и равенство. Отказ при отсутствии лидера, при отсутствии роста и при равенстве роста у нескольких треков.</td></tr>
+                        <tr><td>агент с историей</td><td>Использует доступные сценарии. Отказ, если лидер ослаблен сценарием «исчерпал» или «подавлен»; выбор трека при сценарии «возврат»; отказ, если возврат есть, но трек вне первых мест.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Столбец «трек» содержит номер выбранного трека или прочерк при отказе, «основание» — текст причины, «кандидаты» — список треков через запятую. Бюджет выбора равен одному треку, поэтому методы сравниваются по покрытию и по совпадению с исходным решением.</p>
+            <h3 id="obs-analogues">Аналоги и контрпример</h3>
+            <p>Строка «Аналоги без будущего» содержит либо «контрпример t=…», либо «контрпример не найден». Контрпример — аналог с другим исходом: при наличии решения предпочтение отдаётся промаху, иначе берётся попадание.</p>
+            <p>Таблица аналогов содержит заголовки «t», «созрел», «исход».</p>
+            <ul>
+                <li>«t» — шаг аналога в том же прогоне.</li>
+                <li>«созрел» — шаг t + h, на котором исход стал доступен.</li>
+                <li>«исход» — «да», «нет» или прочерк, если исход ещё не записан.</li>
+            </ul>
+            <p>Аналог подбирается по совпадению волны лидера, отрыва, признака равенства и размера ядра. Окна аналога и текущего кадра не перекрываются, исход аналога уже созрел, список ограничен двадцатью записями. При отсутствии таких кадров выводится запись «Сопоставимых аналогов с созревшим исходом нет». Границы применимости проверок приведены в разделе <a href="#hyp-use">Как использовать и чего не заключать</a>.</p>
+            <h3 id="obs-limits">Что вкладка не делает</h3>
+            <ul>
+                <li>Не пишет предложения, проверки и гипотезы: журнал наблюдателя в интерфейсе не выводится.</li>
+                <li>Не меняет измерения и не пересчитывает траекторию: все значения читаются из журнала.</li>
+                <li>Не использует будущее: записи с более поздним моментом доступности в карточку не попадают.</li>
+            </ul>
+            <p>При недоступной карточке вместо таблиц показывается уведомление «Источник» с причиной.</p>
+        </section>
+        <section id="theory">
+            <h2 id="theory-title">Теория и обработка данных: от архива до результата</h2>
+            <p class="lead">Раздел объясняет, какие преобразования выполняются над архивом, чем матрица отличается от траектории, в какую сторону идёт время и какие допущения лежат в основе расчёта. Формулы приведены словами и в записи; все утверждения проверяемы по коду trajectory.py.</p>
+            <h3 id="theory-path">Путь от архива к кадру</h3>
+            <p>Архив читается целиком: строки разбираются по разделителю, проверяются на четыре значения в диапазоне от 1 до 20 и разворачиваются. После разворота шаг t=1 соответствует последней строке файла, то есть самому старому тиражу, а шаг t=N — первой строке файла. Контрольная сумма SHA-256 считается по исходному тексту файла.</p>
+            <p>Окно W задаёт отрезок из W последних шагов. Кадр на шаге t описывает шаги от t − W + 1 до t включительно. Первый кадр появляется на шаге t=W, потому что раньше окно не заполнено. При переходе к следующему шагу из окна уходит одно значение и входит одно новое, поэтому глубины меняются не более чем у двух треков.</p>
+            <figure>
+                <svg viewBox="0 0 720 200" role="img" aria-labelledby="flow-title flow-desc">
+                    <title id="flow-title">Поток данных и граница доступности будущего</title>
+                    <desc id="flow-desc">Пять этапов расчёта на шаге t: архив, окно, кадр, поле и волна, решение. За вертикальной границей доступности находится факт на шаге t плюс h, который становится известен только после этого шага.</desc>
+                    <rect x="8" y="64" width="104" height="56" rx="10" fill="#202124" stroke="#3b3d42"></rect>
+                    <rect x="128" y="64" width="104" height="56" rx="10" fill="#202124" stroke="#3b3d42"></rect>
+                    <rect x="248" y="64" width="104" height="56" rx="10" fill="#202124" stroke="#3b3d42"></rect>
+                    <rect x="368" y="64" width="104" height="56" rx="10" fill="#202124" stroke="#3b3d42"></rect>
+                    <rect x="488" y="64" width="104" height="56" rx="10" fill="#202124" stroke="#4c6ef5"></rect>
+                    <rect x="612" y="64" width="104" height="56" rx="10" fill="#241f16" stroke="#fab005"></rect>
+                    <line x1="112" y1="92" x2="124" y2="92" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <line x1="232" y1="92" x2="244" y2="92" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <line x1="352" y1="92" x2="364" y2="92" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <line x1="472" y1="92" x2="484" y2="92" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <line x1="592" y1="92" x2="612" y2="92" stroke="#fab005" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <line x1="604" y1="24" x2="604" y2="176" stroke="#fab005" stroke-width="2" stroke-dasharray="6 5"></line>
+                    <text x="300" y="40" text-anchor="middle" font-size="11" fill="#8b8d91">доступно на шаге t</text>
+                    <text x="664" y="40" text-anchor="middle" font-size="11" fill="#fab005">после t+h</text>
+                    <text x="604" y="192" text-anchor="middle" font-size="11" fill="#fab005">граница доступности</text>
+                    <text x="60" y="88" text-anchor="middle" font-size="12.5" fill="#e9ecef">Архив</text>
+                    <text x="60" y="105" text-anchor="middle" font-size="10" fill="#8b8d91">строки и сумма</text>
+                    <text x="180" y="88" text-anchor="middle" font-size="12.5" fill="#e9ecef">Окно W</text>
+                    <text x="180" y="105" text-anchor="middle" font-size="10" fill="#8b8d91">последние W шагов</text>
+                    <text x="300" y="88" text-anchor="middle" font-size="12.5" fill="#e9ecef">Кадр t</text>
+                    <text x="300" y="105" text-anchor="middle" font-size="10" fill="#8b8d91">глубины и пики</text>
+                    <text x="420" y="88" text-anchor="middle" font-size="12.5" fill="#e9ecef">Поле и волна</text>
+                    <text x="420" y="105" text-anchor="middle" font-size="10" fill="#8b8d91">field[d]</text>
+                    <text x="540" y="88" text-anchor="middle" font-size="12.5" fill="#e9ecef">Решение</text>
+                    <text x="540" y="105" text-anchor="middle" font-size="10" fill="#8b8d91">кандидат или отказ</text>
+                    <text x="664" y="88" text-anchor="middle" font-size="12.5" fill="#e9ecef">Факт t+h</text>
+                    <text x="664" y="105" text-anchor="middle" font-size="10" fill="#8b8d91">значение и лидеры</text>
+                </svg>
+                <figcaption>Слева от границы лежат величины, известные на шаге t. Справа — факт, который появляется только после шага t + h; до этого момента проверка исхода невозможна.</figcaption>
+            </figure>
+            <h3 id="theory-matrix-vs-track">Матрица и траектория: разные объекты</h3>
+            <p>Матрица и траектория строятся из одного архива, но отвечают на разные вопросы. Матрица — срез многих шагов сразу: по оси x отложен шаг окна, по оси y — глубина, значение ячейки равно числу треков на этой глубине в этом шаге. Матрица не содержит пиков, эпизодов, лидера, сценариев и решений; она показывает, где стояли треки.</p>
+            <p>Траектория — последовательность кадров с правилами перехода. Функция analyze возвращает кадры, переходы, поведение, связи пиков, эпизоды, лидерство, сценарии и решения. Она отвечает на вопрос, что произошло между соседними шагами и какое решение из этого следует. Поэтому карточки вкладок читаются из траектории, а тепловая карта и линия выбранного трека — из матрицы.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Свойство</th>
+                            <th>Матрица</th>
+                            <th>Траектория</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Оси</td><td>Шаг окна и глубина</td><td>Шаг t</td></tr>
+                        <tr><td>Значение</td><td>Число треков на глубине</td><td>Глубины, поле, волна, пики, лидер, решение</td></tr>
+                        <tr><td>Что содержит</td><td>Только распределение глубин по шагам</td><td>Кадры, переходы, эпизоды, сценарии, решения</td></tr>
+                        <tr><td>Что не содержит</td><td>Пики, эпизоды, лидера, решения</td><td>Тепловую карту по многим шагам</td></tr>
+                        <tr><td>Где видна</td><td>Ряд «Tracks Matrix» вкладки «Траектории»</td><td>Карточки всех четырёх вкладок</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <h3 id="theory-time">Направление времени</h3>
+            <p>Шаг t растёт от старых строк к новым. Смещение H-back выбирает кадр t = N − H-back, где N — последний шаг архива; при H-back = 0 кадр совпадает с последним шагом. Все величины кадра относятся к шагу t и не используют значения после него.</p>
+            <p>Правило доступности действует на трёх уровнях. Факт на шаге t + h появляется только после этого шага, поэтому исход проверяется не раньше момента available_at = t + h. Событие эпизода и обновление сценария получают момент доступности на шаге, когда они вычислены, и в состояние более раннего кадра не попадают. Аналог в наблюдателе обязан иметь созревший исход и окно, не перекрывающее текущий кадр.</p>
+            <aside class="note">
+                <p><strong>Проверка направления.</strong> Если открыть кадр с большим H-back, часть исходов окажется незрелой: шаг t + h выходит за последний кадр прогона. Карточка фактов показывает для такого горизонта «созрел: нет» и прочерк вместо признаков.</p>
+            </aside>
+            <h3 id="theory-formulas">Формулы простыми словами</h3>
+            <p>Все величины кадра выводятся из двух массивов: глубин и гистограммы. Ниже приведены записи и словесное чтение каждой формулы.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Величина</th>
+                            <th>Запись</th>
+                            <th>Словами</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>глубина</td><td>depth[k] = число вхождений значения k в окно</td><td>Сколько раз значение трека встретилось в окне W.</td></tr>
+                        <tr><td>гистограмма</td><td>H[d] = число активных треков с глубиной d</td><td>Сколько треков стоят на глубине d.</td></tr>
+                        <tr><td>поле</td><td>field[d] = H[d] − H[d + 1]</td><td>Насколько глубина d населённее следующей.</td></tr>
+                        <tr><td>волна</td><td>wave[k] = field[depth[k]]</td><td>Значение поля на глубине трека.</td></tr>
+                        <tr><td>стык</td><td>joint_part = field[depth_to] − field[depth_from]</td><td>Разница поля между новой и прежней глубиной.</td></tr>
+                        <tr><td>часть поля</td><td>field_part = field_now[depth_from] − field_prev[depth_from]</td><td>Изменение поля на прежней глубине между кадрами.</td></tr>
+                        <tr><td>разность волны</td><td>delta = field_part + joint_part</td><td>Насколько волна выросла или упала за шаг.</td></tr>
+                        <tr><td>отрыв</td><td>gap = wave_leader − rival_wave</td><td>Разница между первым местом и лучшим из остальных.</td></tr>
+                        <tr><td>доля присутствия</td><td>presence / continuity</td><td>Какую часть жизни линии трек держался в составе пика.</td></tr>
+                        <tr><td>непрерывность</td><td>continuity = min(сохранённое, t − born + 1)</td><td>Сколько шагов линия держится к текущему кадру.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Равенство delta = field_part + joint_part выполняется тождественно: подстановка двух частей даёт field_now[depth_to] − field_prev[depth_from], то есть разность волны. Поэтому рост волны можно разложить на изменение распределения на прежней глубине и на разницу между глубинами.</p>
+            <h3 id="theory-assumptions">Допущения</h3>
+            <ul>
+                <li>Архив содержит по четыре значения в строке, каждое в диапазоне от 1 до 20; пустые строки пропускаются, строка с другим числом значений отклоняется.</li>
+                <li>Окно положительно и не больше размера архива; шаг t лежит в диапазоне от W до N.</li>
+                <li>Трек — позиция в кадре, а не личность: связь между кадрами идёт только через глубину и волну.</li>
+                <li>Глубины считаются для всех треков, гистограмма, поле, лидерство и решение — только для активных. Отключённый трек не влияет на лидера, поле и решение.</li>
+                <li>Окно прямоугольное: все шаги окна равновесны, старые значения не забываются постепенно.</li>
+                <li>Сортировка строк меняет распределение значений в ордере 1 и не применяется к карточкам вкладок.</li>
+                <li>Кандидат — утверждение о лидере и ядре, а не прогноз значения события. Совпадение с событием проверяется отдельно и не следует из решения.</li>
+            </ul>
+            <h3 id="theory-observation">Наблюдение и гипотеза</h3>
+            <p>Наблюдение — запись, которая не изменяется: кадр, переход, эпизод, решение, исход. Решение фиксируется на шаге t до появления факта, поэтому его нельзя переписать задним числом. Исход появляется позже и ссылается на то же решение.</p>
+            <p>Гипотеза — отдельная запись с версией и статусом. Проверка связывает предложение с горизонтом и хранит вердикт: поддержано, опровергнуто или отказ. Одна и та же пара «предложение — горизонт» допускает одну проверку, поэтому повторная проверка не подменяет прежнюю.</p>
+            <p>Разделение важно при чтении: числа вкладок «История» и «Наблюдатель» относятся к наблюдениям, а утверждения о закономерности требуют отдельной проверки и не выводятся из совпадения на одном кадре.</p>
+        </section>
+        <section id="classifiers">
+            <h2 id="classifiers-title">Классификаторы поведения и решений</h2>
+            <p class="lead">Раздел перечисляет точные условия, по которым код относит переход, пик, эпизод, лидерство и решение к тому или иному виду. Условия приведены так, как они записаны в trajectory.py, включая все основания отказа.</p>
+            <h3 id="cls-behavior">Поведение перехода</h3>
+            <p>Для каждого активного трека на каждом шаге, начиная со второго кадра, строится переход: глубина до и после, волна до и после, разность, направление и две части вклада. Вид поведения определяется знаком разности волны.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Вид</th>
+                            <th>Условие</th>
+                            <th>Что означает</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>усиление</td><td>delta &gt; 0</td><td>Волна трека выросла к предыдущему кадру.</td></tr>
+                        <tr><td>затухание</td><td>delta &lt; 0</td><td>Волна трека упала к предыдущему кадру.</td></tr>
+                        <tr><td>удержание</td><td>delta = 0</td><td>Волна трека не изменилась.</td></tr>
+                        <tr><td>разворот</td><td>turned</td><td>Направление сменилось: предыдущее и текущее направления отличны от нуля и не совпадают.</td></tr>
+                        <tr><td>возврат значения</td><td>returned</td><td>Глубина изменилась, а новое значение волны уже встречалось в истории этого трека.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Направление равно единице при росте, минус единице при падении и нулю при равенстве. Признак разворота не ставится, если любое из двух направлений равно нулю: удержание не считается разворотом. Признак возврата не ставится, если глубина не изменилась, даже когда значение волны совпало с прежним.</p>
+            <p>Переход хранит доступность шага вниз и вверх: lower_available истинно при глубине больше нуля, upper_available — при глубине меньше окна. Эти признаки показывают, куда трек ещё может сдвинуться.</p>
+            <h3 id="cls-split">Разложение на поле и стык</h3>
+            <p>Разность волны раскладывается на две части. Часть поля field_part равна изменению поля на прежней глубине между кадрами. Стык joint_part равен разнице поля между новой и прежней глубиной в текущем кадре. Сумма частей равна разности волны.</p>
+            <ul>
+                <li>Обе части положительны: распределение и переход действуют в одну сторону, волна растёт.</li>
+                <li>Обе части отрицательны: обе стороны действуют на падение.</li>
+                <li>Знаки различны: части гасят друг друга, и итог определяется большей по модулю.</li>
+                <li>Стык равен нулю: поле на новой и прежней глубине совпадает, волна меняется только за счёт части поля.</li>
+            </ul>
+            <p>На графике «Поле и стык трека N» эти величины показаны отдельными линиями, а разность волны — третьей линией. Совпадение знаков читается как согласованное действие, расхождение — как удержание волны на другом вкладе.</p>
+            <h3 id="cls-peaks">Пик, плато, чётность, состав</h3>
+            <p>Пики ищутся по полю слева направо. Глубина пропускается, если поле на ней не положительно. Дальше находится конец плато: пока следующее значение поля равно текущему, граница сдвигается вправо. Пик ставится, если слева значение меньше либо глубина нулевая, и справа значение меньше либо плато упирается в конец поля.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Поле пика</th>
+                            <th>Правило</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>глубина</td><td>Левая граница плато.</td></tr>
+                        <tr><td>чётность</td><td>Остаток глубины по модулю два.</td></tr>
+                        <tr><td>высота</td><td>Значение поля на плато.</td></tr>
+                        <tr><td>плато</td><td>Пара границ от левой до правой включительно.</td></tr>
+                        <tr><td>состав</td><td>Активные треки, чья глубина равна глубине пика.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Плато позволяет отличить одиночный пик от участка равной высоты: у плато из нескольких глубин пик один, а не несколько. Состав пика пересчитывается на каждом кадре и меняется при входе и выходе значений.</p>
+            <h3 id="cls-links">Связи пиков</h3>
+            <p>Связь строится между пиком предыдущего кадра и пиком текущего. Общие участники дают признак продолжения, сдвиг глубины не больше одного шага даёт признак перемещения. Пара попадает в список связей, если выполнено хотя бы одно из условий.</p>
+            <ul>
+                <li>Продолжение: у пиков есть хотя бы один общий трек.</li>
+                <li>Перемещение: глубина изменилась не больше чем на единицу.</li>
+                <li>Неоднозначность: у пика несколько продолжений или несколько источников с одинаковым числом общих участников и одинаковым признаком перемещения.</li>
+            </ul>
+            <p>Неоднозначная связь не выбирает одну линию: она показывает, что сопоставление нельзя сделать по составу. В таком случае линия закрывается, а новая открывается с родителями.</p>
+            <h3 id="cls-episode">События эпизода и ложный старт</h3>
+            <p>Эпизод — линия пика во времени. Она открывается на шаге рождения и получает события по мере развития.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Событие</th>
+                            <th>Условие</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>рождение</td><td>Открытие линии на шаге t.</td></tr>
+                        <tr><td>подтверждение</td><td>Непрерывность достигла трёх шагов; шаг обнаружения ещё не задан.</td></tr>
+                        <tr><td>смена состава</td><td>Состав пика отличается от состава на предыдущем шаге.</td></tr>
+                        <tr><td>смена ядра</td><td>Состав не изменился, но изменилось ядро или глубина пика.</td></tr>
+                        <tr><td>ослабление</td><td>Высота пика стала меньше предыдущей.</td></tr>
+                        <tr><td>распад</td><td>У пика нет продолжений в текущем кадре.</td></tr>
+                        <tr><td>разделение</td><td>У пика больше одного продолжения.</td></tr>
+                        <tr><td>слияние</td><td>Новая линия открыта из нескольких источников.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Ложный старт — эпизод, у которого шаг обнаружения отсутствует, а шаг закрытия задан. Такая линия не попала в ядро ни на одном шаге и в условие решения не входит.</p>
+            <h3 id="cls-core">Ядро</h3>
+            <p>Ядро линии собирается из состава её пика. Трек входит в ядро линии, если он входит в состав на текущем кадре и присутствовал в составе не менее половины шагов жизни линии. Доля считается как отношение числа шагов присутствия к непрерывности.</p>
+            <p>Ядро кадра — объединение ядер всех линий, у которых обнаружение уже наступило. Линия без обнаружения в ядро кадра не попадает, поэтому ложный старт не может поддержать решение. Ядро кадра входит в условие выбора: кандидат обязан быть в ядре.</p>
+            <aside class="note">
+                <p><strong>Порог доли.</strong> Половина — точное значение: трек с долей ровно 0,5 остаётся в ядре, трек с долей меньше половины выбывает. Непрерывность при этом должна быть положительной.</p>
+            </aside>
+            <h3 id="cls-lead">Лидерство, равенство, отрыв</h3>
+            <p>Лидерство считается по активным трекам. Берётся наибольшая волна, лидерами становятся все треки с этим значением. Если лидеров больше одного, фиксируется равенство.</p>
+            <ul>
+                <li>волна лидера — наибольшее значение волны среди активных треков;</li>
+                <li>рост — для каждого лидера разность его волны и волны на предыдущем кадре, на первом кадре ноль;</li>
+                <li>соперник — наибольшая волна среди треков ниже первого места, при отсутствии таких треков значение не определено;</li>
+                <li>отрыв — волна лидера минус волна соперника, при отсутствии соперника не определён;</li>
+                <li>ядро лидерства — лидеры, входящие в ядро кадра.</li>
+            </ul>
+            <p>Равенство не означает одинакового роста: у лидеров с равной волной рост может различаться, потому что сравнивается волна на предыдущем кадре. Отрыв при равенстве считается от лучшей волны ниже первого места и потому может быть положительным.</p>
+            <h3 id="cls-scenarios">Сценарии и отмена</h3>
+            <p>Сценарий открывается при смене состава первых мест и при удержании единственного лидера с падающей волной. Каждый сценарий хранит вид, трек, шаг начала, доказательства и условие отмены.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Вид</th>
+                            <th>Условие открытия</th>
+                            <th>Условие отмены</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>исчерпал</td><td>Трек ушёл из первых мест, продержавшись не меньше трёх шагов, и его волна упала.</td><td>Волна трека выросла.</td></tr>
+                        <tr><td>исчерпал</td><td>Единственный лидер остался первым, его волна упала, ядро расходится.</td><td>Волна трека выросла.</td></tr>
+                        <tr><td>обогнали</td><td>Трек ушёл из первых мест, продержавшись не меньше трёх шагов, и его волна не упала.</td><td>Новый первый потерял отрыв; если новый первый не определён, отмена наступает при возврате трека в первые места.</td></tr>
+                        <tr><td>подавлен</td><td>Единственный лидер остался первым, его волна упала, ядро удержано.</td><td>Встречная группа ушла без восстановления: соперник ослаб и рост лидера не положителен.</td></tr>
+                        <tr><td>возврат</td><td>Трек вошёл в первые места, уже был первым раньше, его волна выросла и он в ядре.</td><td>Волна трека упала.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Отмена записывается отдельным обновлением с моментом доступности на следующем шаге, поэтому в состоянии кадра сценарий ещё показан активным. В карточку попадают только активные сценарии; отменённые не выводятся.</p>
+            <h3 id="cls-decision">Решение: кандидат и все основания отказа</h3>
+            <p>Решение выносится на каждом кадре и хранит горизонт, равный трём шагам. Сначала проверяется равенство первых мест, затем рост и ядро.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Вид</th>
+                            <th>Основание</th>
+                            <th>Условие</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>кандидат</td><td>рост ядра при равенстве</td><td>Равенство, ровно один лидер растёт и входит в ядро, его рост строго больше роста каждого остального лидера.</td></tr>
+                        <tr><td>отказ</td><td>равенство первых мест</td><td>Равенство, и условие выше не выполнено.</td></tr>
+                        <tr><td>отказ</td><td>нет роста</td><td>Равенства нет, все лидеры имеют рост не больше нуля.</td></tr>
+                        <tr><td>отказ</td><td>нет ядра</td><td>Равенства нет, рост есть, но ни один растущий лидер не входит в ядро.</td></tr>
+                        <tr><td>кандидат</td><td>рост и ядро</td><td>Равенства нет, есть растущий лидер в ядре; выбирается первый по номеру трека.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Список кандидатов в решении при равенстве содержит растущих лидеров в ядре, при отказе по равенству — всех лидеров, при отказе по росту или ядру — всех лидеров. Признак равенства переносится в решение и в записи исходов не участвует.</p>
+            <figure>
+                <svg viewBox="0 0 720 360" role="img" aria-labelledby="tree-title tree-desc">
+                    <title id="tree-title">Ветвление решения с отказами</title>
+                    <desc id="tree-desc">Проверка равенства первых мест, затем числа растущих лидеров в ядре и сравнения роста. Слева ветвь равенства, справа ветвь единственного лидера. Листья: кандидат при равенстве, кандидат по росту и ядру, отказ по равенству, отказ по отсутствию роста, отказ по отсутствию ядра.</desc>
+                    <rect x="260" y="10" width="200" height="40" rx="9" fill="#202124" stroke="#3b3d42"></rect>
+                    <text x="360" y="35" text-anchor="middle" font-size="12" fill="#e9ecef">Лидеры кадра t</text>
+                    <rect x="260" y="80" width="200" height="40" rx="9" fill="#202124" stroke="#748ffc"></rect>
+                    <text x="360" y="105" text-anchor="middle" font-size="11.5" fill="#e9ecef">равенство первых мест</text>
+                    <rect x="75" y="150" width="200" height="44" rx="9" fill="#202124" stroke="#748ffc"></rect>
+                    <text x="175" y="177" text-anchor="middle" font-size="11.5" fill="#e9ecef">растущих в ядре ровно один</text>
+                    <rect x="445" y="150" width="200" height="44" rx="9" fill="#202124" stroke="#748ffc"></rect>
+                    <text x="545" y="177" text-anchor="middle" font-size="11.5" fill="#e9ecef">есть рост у лидера</text>
+                    <rect x="10" y="224" width="170" height="44" rx="9" fill="#202124" stroke="#748ffc"></rect>
+                    <text x="95" y="251" text-anchor="middle" font-size="11.5" fill="#e9ecef">рост больше остальных</text>
+                    <rect x="185" y="224" width="160" height="44" rx="9" fill="#241f16" stroke="#fab005"></rect>
+                    <text x="265" y="243" text-anchor="middle" font-size="11" fill="#e9ecef">отказ</text>
+                    <text x="265" y="259" text-anchor="middle" font-size="11" fill="#e9ecef">равенство первых мест</text>
+                    <rect x="380" y="224" width="150" height="44" rx="9" fill="#202124" stroke="#748ffc"></rect>
+                    <text x="455" y="251" text-anchor="middle" font-size="11.5" fill="#e9ecef">лидер в ядре</text>
+                    <rect x="545" y="224" width="150" height="44" rx="9" fill="#241f16" stroke="#fab005"></rect>
+                    <text x="620" y="251" text-anchor="middle" font-size="11" fill="#e9ecef">отказ: нет роста</text>
+                    <rect x="10" y="298" width="170" height="48" rx="9" fill="#1b2340" stroke="#4c6ef5"></rect>
+                    <text x="95" y="318" text-anchor="middle" font-size="11" fill="#e9ecef">кандидат</text>
+                    <text x="95" y="334" text-anchor="middle" font-size="11" fill="#e9ecef">рост ядра при равенстве</text>
+                    <rect x="380" y="298" width="150" height="48" rx="9" fill="#1b2340" stroke="#4c6ef5"></rect>
+                    <text x="455" y="318" text-anchor="middle" font-size="11" fill="#e9ecef">кандидат</text>
+                    <text x="455" y="334" text-anchor="middle" font-size="11" fill="#e9ecef">рост и ядро</text>
+                    <rect x="545" y="298" width="150" height="48" rx="9" fill="#241f16" stroke="#fab005"></rect>
+                    <text x="620" y="326" text-anchor="middle" font-size="11" fill="#e9ecef">отказ: нет ядра</text>
+                    <line x1="360" y1="50" x2="360" y2="76" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <polyline points="360,120 360,135 175,135 175,146" fill="none" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></polyline>
+                    <polyline points="360,120 360,135 545,135 545,146" fill="none" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></polyline>
+                    <polyline points="175,194 175,209 95,209 95,220" fill="none" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></polyline>
+                    <polyline points="175,194 175,209 265,209 265,220" fill="none" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></polyline>
+                    <polyline points="545,194 545,209 455,209 455,220" fill="none" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></polyline>
+                    <polyline points="545,194 545,209 620,209 620,220" fill="none" stroke="#748ffc" stroke-width="2" marker-end="url(#arrow)"></polyline>
+                    <line x1="95" y1="268" x2="95" y2="294" stroke="#4c6ef5" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <line x1="455" y1="268" x2="455" y2="294" stroke="#4c6ef5" stroke-width="2" marker-end="url(#arrow)"></line>
+                    <text x="200" y="131" text-anchor="middle" font-size="10.5" fill="#8b8d91">да</text>
+                    <text x="520" y="131" text-anchor="middle" font-size="10.5" fill="#8b8d91">нет</text>
+                    <text x="120" y="205" text-anchor="middle" font-size="10.5" fill="#8b8d91">да</text>
+                    <text x="250" y="205" text-anchor="middle" font-size="10.5" fill="#8b8d91">нет</text>
+                    <text x="490" y="205" text-anchor="middle" font-size="10.5" fill="#8b8d91">да</text>
+                    <text x="600" y="205" text-anchor="middle" font-size="10.5" fill="#8b8d91">нет</text>
+                </svg>
+                <figcaption>Порядок проверок на кадре. Синий контур — условие, жёлтый — отказ, синяя заливка — кандидат. Ветвь равенства требует ровно одного растущего лидера в ядре и строгого преимущества в росте.</figcaption>
+            </figure>
+            <h3 id="cls-horizons">Проверка на горизонтах: прогноз и факт</h3>
+            <p>Для каждого решения с выбранным треком строятся ожидания на горизонтах 1, 2 и 3 шага. Ожидание процесса утверждает, что лидер удерживает первое место. Ожидание события утверждает, что значение события на шаге t + h равно выбранному треку. Это два разных утверждения, и совпадение одного не влечёт совпадения другого.</p>
+            <p>Исход появляется, когда шаг t + h существует в прогоне. Признак процесса истинен, если трек остался в лидерах на этом шаге. Признак события истинен, если значение архива на этом шаге совпало с треком. Момент доступности исхода равен t + h, поэтому до этого шага исход не записан.</p>
+            <p>Факт — значение события и список лидеров на шаге t + h. Он не является частью решения: решение зафиксировано на шаге t и не переписывается. Карточка фактов показывает исходы для текущего кадра и скрывается, если кадр сменился.</p>
+            <aside class="note">
+                <p><strong>Различие формулировок.</strong> Кандидат означает, что лидер растёт и входит в ядро. Он не означает, что значение следующего шага совпадёт с треком. Числа столбцов «процесс» и «событие» в таблице сравнения относятся к разным утверждениям и не складываются.</p>
+            </aside>
+        </section>
+        <section id="examples">
+            <h2 id="examples-title">Разобранные числовые примеры</h2>
+            <p class="lead">Примеры посчитаны на архиве csv_data/4x20.csv, ордер 1, окно 60. Все числа получены вызовом analyze и state_at и приведены без округления. Проверить их можно тем же вызовом на том же файле.</p>
+            <h3 id="ex-frame">Кадр t=155: глубины, гистограмма, поле</h3>
+            <p>Архив содержит 7001 строку, поэтому первый кадр появляется на шаге 60. На шаге 155 окно занимает шаги с 96 по 155, значение события равно 8. Глубины треков от первого до двадцатого: 2, 1, 5, 2, 2, 4, 4, 5, 1, 2, 3, 4, 2, 4, 5, 5, 1, 3, 4, 1.</p>
+            <p>Гистограмма считает, сколько треков стоят на каждой глубине. Поле равно разности соседних столбцов гистограммы.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Глубина d</th>
+                            <th>H[d]</th>
+                            <th>H[d + 1]</th>
+                            <th>field[d]</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>0</td><td>0</td><td>4</td><td>−4</td></tr>
+                        <tr><td>1</td><td>4</td><td>5</td><td>−1</td></tr>
+                        <tr><td>2</td><td>5</td><td>2</td><td>3</td></tr>
+                        <tr><td>3</td><td>2</td><td>5</td><td>−3</td></tr>
+                        <tr><td>4</td><td>5</td><td>4</td><td>1</td></tr>
+                        <tr><td>5</td><td>4</td><td>0</td><td>4</td></tr>
+                        <tr><td>6 ... 60</td><td>0</td><td>0</td><td>0</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Сумма столбцов гистограммы равна 20, потому что все треки активны. Поле на глубинах от 6 до 60 равно нулю: выше пятой глубины треков нет. Отрицательные значения поля означают, что следующая глубина населённее текущей.</p>
+            <h3 id="ex-peaks">Пики и волна на том же кадре</h3>
+            <p>На шаге 155 найдены два пика. Первый стоит на глубине 2 с высотой 3 и составом из треков 1, 4, 5, 10, 13. Второй стоит на глубине 5 с высотой 4 и составом из треков 3, 8, 15, 16. Оба пика одиночные: плато совпадает с глубиной.</p>
+            <p>Волна трека равна полю на его глубине. Треки 3, 8, 15 и 16 стоят на глубине 5, поэтому их волна равна 4. Треки 1, 4, 5, 10 и 13 стоят на глубине 2, их волна равна 3. Остальные значения получаются так же: трек 11 на глубине 3 даёт волну −3, трек 18 на глубине 3 даёт −3.</p>
+            <p>Наибольшая волна равна 4, лидерами становятся треки 3, 8, 15 и 16. Соперник — лучшая волна ниже первого места, она равна 3, отрыв равен 1. Признак равенства истинен, потому что лидеров четыре.</p>
+            <h3 id="ex-decision">Решение и его проверка</h3>
+            <p>Рост лидеров считается к предыдущему кадру. На шаге 154 волна трека 8 равнялась 1, на шаге 155 она равна 4, рост равен 3. У треков 3, 15 и 16 волна не изменилась, их рост равен нулю.</p>
+            <p>Ядро кадра на шаге 155 состоит из треков 8 и 15. Оба входят в состав пика на глубине 5, линия открыта на шаге 141, обнаружение наступило на шаге 143, непрерывность равна 15. Из четырёх лидеров в ядро входят двое, растёт из них только трек 8.</p>
+            <p>Условие равенства выполнено: растущий лидер в ядре ровно один, его рост 3 строго больше роста каждого остального лидера, равного нулю. Решение — кандидат на трек 8 с основанием «рост ядра при равенстве» и горизонтом 3.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>h</th>
+                            <th>Шаг t + h</th>
+                            <th>Событие</th>
+                            <th>Процесс</th>
+                            <th>Событие совпало</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>1</td><td>156</td><td>13</td><td>да</td><td>нет</td></tr>
+                        <tr><td>2</td><td>157</td><td>12</td><td>да</td><td>нет</td></tr>
+                        <tr><td>3</td><td>158</td><td>14</td><td>да</td><td>нет</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Трек 8 остаётся в лидерах на всех трёх шагах, поэтому ожидание процесса выполнено трижды. Значение события ни разу не совпало с треком, поэтому ожидание события не выполнено ни на одном горизонте. Этот кадр показывает, что два ожидания расходятся.</p>
+            <h3 id="ex-dispute">Спорное решение на шаге 156</h3>
+            <p>На следующем шаге состав первых мест расширяется до девяти треков с волной 3: 3, 6, 7, 8, 12, 14, 15, 16, 19. Рост по этому списку: −1, 2, 2, −1, 2, 2, −1, −1, 2. Ядро кадра состоит из треков 12 и 15.</p>
+            <p>Растущих лидеров в ядре ровно один: трек 12 с ростом 2. Трек 15 в ядре, но его волна упала с 4 до 3. Формально первое условие равенства выполнено. Второе условие не выполнено: рост трека 12 равен 2, и такой же рост имеют треки 6, 7, 14 и 19, поэтому преимущество не строгое.</p>
+            <p>Решение — отказ с основанием «равенство первых мест», список кандидатов содержит все девять лидеров. Этот пример показывает, что при равенстве недостаточно единственного растущего трека в ядре: требуется строгое преимущество в росте над каждым остальным лидером.</p>
+            <aside class="note">
+                <p><strong>Что было бы при нестрогом сравнении.</strong> Если бы условие допускало равенство роста, решение выбрало бы трек 12 на основании совпадения роста с четырьмя другими лидерами. Код такого выбора не делает: сравнение строгое.</p>
+            </aside>
+            <h3 id="ex-svg">График волны треков 8 и 15</h3>
+            <p>График показывает волну двух треков на шагах с 148 по 160. Вертикальная линия отмечает шаг решения, полоса справа — три горизонта проверки.</p>
+            <figure>
+                <svg viewBox="0 0 720 340" role="img" aria-labelledby="wave-title wave-desc">
+                    <title id="wave-title">Волна треков 8 и 15 на шагах 148–160</title>
+                    <desc id="wave-desc">Волна трека 8 растёт с 1 на шаге 154 до 4 на шаге 155 и держится на уровне 3–5 до шага 160. Волна трека 15 держится на 4 до шага 155, падает до минус 1 на шаге 158 и возвращается к 0 на шаге 160. Вертикальная линия отмечает решение на шаге 155, полоса справа — горизонты 1–3.</desc>
+                    <rect x="433.33" y="30" width="160" height="210" fill="#748ffc" fill-opacity="0.10"></rect>
+                    <line x1="60" y1="40" x2="700" y2="40" stroke="#2a2b2f" stroke-width="1"></line>
+                    <line x1="60" y1="73.33" x2="700" y2="73.33" stroke="#2a2b2f" stroke-width="1"></line>
+                    <line x1="60" y1="106.67" x2="700" y2="106.67" stroke="#2a2b2f" stroke-width="1"></line>
+                    <line x1="60" y1="173.33" x2="700" y2="173.33" stroke="#2a2b2f" stroke-width="1"></line>
+                    <line x1="60" y1="206.67" x2="700" y2="206.67" stroke="#2a2b2f" stroke-width="1"></line>
+                    <line x1="60" y1="40" x2="60" y2="240" stroke="#3b3d42" stroke-width="1"></line>
+                    <line x1="60" y1="240" x2="700" y2="240" stroke="#3b3d42" stroke-width="1"></line>
+                    <line x1="433.33" y1="30" x2="433.33" y2="240" stroke="#fab005" stroke-width="2" stroke-dasharray="6 5"></line>
+                    <polyline points="60,40 113.33,40 166.67,40 220,106.67 273.33,206.67 326.67,206.67 380,173.33 433.33,73.33 486.67,106.67 540,73.33 593.33,40 646.67,73.33 700,73.33" fill="none" stroke="#748ffc" stroke-width="2"></polyline>
+                    <polyline points="60,40 113.33,40 166.67,40 220,106.67 273.33,73.33 326.67,73.33 380,73.33 433.33,73.33 486.67,106.67 540,173.33 593.33,240 646.67,173.33 700,206.67" fill="none" stroke="#fab005" stroke-width="1.5" stroke-dasharray="5 4"></polyline>
+                    <circle cx="433.33" cy="73.33" r="3.5" fill="#748ffc"></circle>
+                    <circle cx="433.33" cy="73.33" r="3.5" fill="#fab005"></circle>
+                    <text x="52" y="44" text-anchor="end" font-size="11" fill="#8b8d91">5</text>
+                    <text x="52" y="77.33" text-anchor="end" font-size="11" fill="#8b8d91">4</text>
+                    <text x="52" y="110.67" text-anchor="end" font-size="11" fill="#8b8d91">3</text>
+                    <text x="52" y="177.33" text-anchor="end" font-size="11" fill="#8b8d91">1</text>
+                    <text x="52" y="210.67" text-anchor="end" font-size="11" fill="#8b8d91">0</text>
+                    <text x="52" y="244" text-anchor="end" font-size="11" fill="#8b8d91">−1</text>
+                    <text x="60" y="258" text-anchor="middle" font-size="11" fill="#8b8d91">148</text>
+                    <text x="220" y="258" text-anchor="middle" font-size="11" fill="#8b8d91">151</text>
+                    <text x="380" y="258" text-anchor="middle" font-size="11" fill="#8b8d91">154</text>
+                    <text x="540" y="258" text-anchor="middle" font-size="11" fill="#8b8d91">157</text>
+                    <text x="700" y="258" text-anchor="middle" font-size="11" fill="#8b8d91">160</text>
+                    <text x="380" y="274" text-anchor="middle" font-size="11" fill="#8b8d91">t</text>
+                    <text x="513.33" y="22" text-anchor="middle" font-size="11" fill="#8b8d91">горизонты 1–3</text>
+                    <text x="433.33" y="292" text-anchor="middle" font-size="11" fill="#fab005">решение t=155</text>
+                    <line x1="60" y1="312" x2="88" y2="312" stroke="#748ffc" stroke-width="2"></line>
+                    <text x="94" y="316" font-size="11" fill="#e9ecef">волна трека 8</text>
+                    <line x1="260" y1="312" x2="288" y2="312" stroke="#fab005" stroke-width="1.5" stroke-dasharray="5 4"></line>
+                    <text x="294" y="316" font-size="11" fill="#e9ecef">волна трека 15</text>
+                </svg>
+                <figcaption>Волна трека 8 вырастает с 1 до 4 к шагу решения и остаётся в лидерах на всех трёх горизонтах. Волна трека 15 держится на 4 до шага 155, затем падает до −1 на шаге 158.</figcaption>
+            </figure>
+        </section>
+        <section id="hypotheses">
+            <h2 id="hypotheses-title">Проверенные гипотезы</h2>
+            <p class="lead">Раздел собирает проверки, которые уже выполнены, с числами и границами применимости. Источники: research.md §13.5 и §18, docs/archive_physics_diagnostics.md, docs/synthetic_bench_results.md, docs/dynamics_results.md.</p>
+            <h3 id="hyp-archive">Физическая диагностика архива</h3>
+            <p>Проверяли гипотезу о памяти лототрона на архиве Arhiv-4x20.csv: 7014 тиражей подряд с #3729 от 2021-09-15 по #10742 от 2025-06-12, без пропусков шага. В каждом из двух барабанов по четыре уникальных шара из диапазона 1..20.</p>
+            <p>Инференциальный аппарат не применялся. Наблюдаемые величины сравнивались с эмпирическими 95-процентными суррогатными конвертами, построенными круговым сдвигом и равномерной выборкой четырёх из двадцати без возвращения, с теоретической комбинаторной базой и с независимой кросс-проверкой двух барабанов.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Показатель</th>
+                            <th>Поле 1</th>
+                            <th>Поле 2</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Диагональ матрицы 4×4</td><td>0,05294, ранг 0,966</td><td>0,05016, ранг 0,560</td></tr>
+                        <tr><td>Перекрытие соседних тиражей</td><td>0,8078</td><td>0,7940</td></tr>
+                        <tr><td>Прогноз top-4 при W=100</td><td>0,8143, ранг 0,965</td><td>0,7994, ранг 0,475</td></tr>
+                        <tr><td>Максимум спектра Фурье</td><td>11,776 при конверте 9,921..15,613</td><td>12,846 при конверте 9,792..15,341</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Из более чем пятидесяти показателей ни один не вышел за пределы 95-процентного конверта ни в одном барабане. Единичные значения у верхней границы в Поле 1 не воспроизводятся в Поле 2: ранг диагонали 0,966 против 0,560, ранг прогноза top-4 0,965 против 0,475. Теоретическое среднее перекрытие равно 0,8000, наблюдаемые значения лежат рядом.</p>
+            <p>Длинные паузы не менее 36 часов дали перекрытие 0,2727 и 0,6364, но таких пауз всего 11 за четыре года, поэтому диагностической ценности у этого числа нет.</p>
+            <p>Как использовать: архив служит нулевым контролем. Любая новая формула должна на нём не давать ложных срабатываний. Чего не заключать: результат не доказывает бесполезность метода вообще и не переносится на другие потоки; он говорит только об отсутствии межтиражной памяти в этом архиве.</p>
+            <h3 id="hyp-synthetic">Контрольный стенд на синтетике</h3>
+            <p>Проверяли способность прибора видеть сигнал, когда он заведомо есть. Стенд synthetic_bench.py с зерном 20261213 строит по 3000 тиражей на сценарий и сравнивает trajectory.py с двумя строго каузальными эталонами на том же окне: выбор самого частого трека по глубинам и экспоненциальное среднее частот.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Сценарий</th>
+                            <th>W</th>
+                            <th>Волновой лидер</th>
+                            <th>Эталон по частотам</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Стационарный перекос втрое</td><td>240</td><td>3,70 % в активной группе</td><td>100,00 % в активной группе</td></tr>
+                        <tr><td>Сортированные строки, чистый шум</td><td>240</td><td>покрытие 0,00 %</td><td>19,22 % на следующее число</td></tr>
+                        <tr><td>Мутация каждые 80 тиражей, перекос втрое</td><td>60</td><td>покрытие 2,28 %</td><td>71,92 % в группе, 8,75 % на следующее число</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>На стационарном перекосе втрое при окне 240 волновой лидер попадает в активную группу в 3,70 процента случаев, тогда как эталоны по частотам дают 100,00 процента. Причина в самой формуле поля: активная группа уходит на большие глубины, где гистограмма разрежена, а плотная группа фоновых треков на малых глубинах даёт большую разность соседних столбцов.</p>
+            <p>На сортированных строках прибор почти не выдаёт кандидатов: покрытие 0,00 процента при окне 240. Сортировка делает распределение первого ордера резко неоднородным, и максимум поля образуется на треках с нулевой глубиной.</p>
+            <p>На мутирующих режимах при окне 60 эталон по частотам попадает в активную группу в 71,92 процента случаев, а на следующее число — в 8,75 процента. Это разные величины: первая считает попадание в группу из четырёх треков, вторая — совпадение с одним значением следующего шага. Смешивать их нельзя.</p>
+            <p>Как использовать: стенд служит приёмочным тестом. Новая формула поля или детектора эпизодов должна сначала не проигрывать эталону по частотам на мутирующих сценариях и только потом применяться к реальным данным. Чего не заключать: стенд говорит о свойстве прибора, а не о предсказуемости архива, и не даёт оснований переносить проценты стенда на реальные тиражи.</p>
+            <h3 id="hyp-dynamics">Динамические проверки</h3>
+            <p>Проверяли, даёт ли плотный ряд состояний прирост над случайным порядком. В базе версии 4 собрано 82 316 состояний, 246 948 целей, 2 866 мутаций, 3 109 зон и 768 опорных окон. Состояние содержит агрегированные признаки и доли, точный словарь маркеров в плотном ряду не хранится.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Проверка</th>
+                            <th>Наблюдаемое</th>
+                            <th>Нулевой конверт</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Покрытие top-5, W=240</td><td>0,246–0,256</td><td>среднее около 0,250; p95 0,256–0,263</td></tr>
+                        <tr><td>Покрытие top-5, W=60</td><td>0,245–0,262</td><td>p95 0,256–0,260</td></tr>
+                        <tr><td>Повторение по соседям, W=240</td><td>0,236–0,255</td><td>p95 0,257–0,264</td></tr>
+                        <tr><td>Точный ключ состояния</td><td>0 предсказаний</td><td>ключи слишком уникальны</td></tr>
+                        <tr><td>Грубый ключ состояния</td><td>0,241–0,255 при 6441 предсказании</td><td>среднее около 0,247; p95 0,253–0,258</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>Отдельно проверялась другая цель — реализованная упорядоченность, равная единице минус нормированный ранг. Связь измерялась коэффициентом Спирмена. Для ордера 4 на горизонте 2 и 3 получено 0,025 при p95 0,022, для ордера 3 на горизонте 2 — 0,012 при 0,018, для ордера 2 — минус 0,019 при 0,021, для ордера 1 — 0,001 при 0,023. Устойчивой связи нет: единственное превышение не повторяется на других ордерах.</p>
+            <p>Как использовать: результат обосновывает переход от одной глобальной метрики к локальным подсказкам. Карточки «Состояние», «Волна», «Маркеры», «Режим» и «Срок» собираются по текущему опорному окну. Чего не заключать: отсутствие глобального прироста не означает отказа метода, потому что усреднённая метрика не обязана улавливать локальные режимы. При этом подсказки ещё не оценены как эпизоды с подобранными контролями, поэтому их полезность не доказана.</p>
+            <h3 id="hyp-gap">Что следует за редким выпадением</h3>
+            <p>Проверяли, даёт ли редкость основания ожидать компенсации. На архиве 4x20.csv из 7001 тиража считали переходы по времени внутри каждого из четырёх ордеров и объединяли счётчики. Для каждого исходного события требовались 41 предыдущий тираж и три следующих; окна могут пересекаться.</p>
+            <p>Величина gap — число пропущенных тиражей с прошлого появления победителя в том же ордере. Повтор с gap = 0 сравнивается с предыдущим тиражом на каждом шаге. Частое выпадение с gap от 1 до 10 повтор не включает. В таблице — доля окон, где событие встретилось хотя бы раз за следующие три тиража.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Исходное событие</th>
+                            <th>Окон</th>
+                            <th>Повтор</th>
+                            <th>Частое</th>
+                            <th>Хотя бы одно</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Обычное, 11–30</td><td>10 158</td><td>15,26 %</td><td>79,89 %</td><td>85,05 %</td></tr>
+                        <tr><td>Редкое, 31–40</td><td>2 302</td><td>14,99 %</td><td>79,76 %</td><td>84,80 %</td></tr>
+                        <tr><td>Очень редкое, больше 40</td><td>3 373</td><td>14,94 %</td><td>78,15 %</td><td>83,93 %</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>После gap больше 30 на 5 675 окнах повторы на шагах +1, +2, +3 составили 5,39, 5,20 и 5,16 процента, частые выпадения — 39,84, 39,63 и 37,96 процента. Исходное число вернулось за три шага в 810 случаях, то есть в 14,27 процента, после обычного выпадения — в 14,25 процента.</p>
+            <p>При сравнении нужно учитывать число кандидатов. На шаге +1 число кандидатов с gap от 1 до 10 равно числу разных номеров в последних одиннадцати тиражах минус один. После gap больше 30 и после обычного выпадения это в среднем 7,93 кандидата, после gap не больше 10 — 7,21. Поэтому редкие события сравнивают с обычными или при одинаковом числе кандидатов.</p>
+            <p>Как использовать: числа показывают, что редкость сама по себе не меняет шансы следующего шага. Чего не заключать: нельзя выводить из редкости ожидание компенсации и нельзя сравнивать группы с разным числом кандидатов как равные.</p>
+            <h3 id="hyp-use">Как использовать и чего не заключать</h3>
+            <ul>
+                <li>Архив Arhiv-4x20.csv использовать как нулевой контроль: на нём прибор не должен давать ложных срабатываний.</li>
+                <li>Синтетический стенд использовать как приёмочный тест перед изменением формулы поля или детектора эпизодов.</li>
+                <li>Динамические проверки использовать как обоснование локальных подсказок, а не как доказательство предсказуемости.</li>
+                <li>Не смешивать попадание в активную группу и попадание в следующее число: это разные величины с разными базами.</li>
+                <li>Не переносить проценты стенда на реальные тиражи и не складывать признаки процесса и события.</li>
+                <li>Не считать отсутствие глобального сигнала отказом метода и не считать наличие подсказки доказанной закономерностью.</li>
+            </ul>
+        </section>
+        <section id="glossary">
+            <h2 id="glossary-title">Глоссарий</h2>
+            <p>Определения собраны по модулям расчёта: trajectory.py, observer.py, wave_lab.py и handlers.py. Каждое определение начинается с краткой формулировки, затем следуют поля и правила.</p>
+            <dl>
+                <dt id="term-archive" data-term="архив" data-tip="Файл с числовыми строками, из которого строятся кадры.">архив</dt>
+                <dd>Архив хранит путь к файлу, контрольную сумму SHA-256 и строки. Размер архива равен числу строк; значение на шаге t берётся из строки t в колонке выбранного ордера. Разделитель определяется по первой строке: табуляция, точка с запятой или запятая.</dd>
+
+                <dt id="term-order" data-term="ордер" data-tip="Номер колонки архива от 1 до 4, задающий ряд значений.">ордер</dt>
+                <dd>Ордер выбирает колонку архива, по которой строятся кадры. Допустимый диапазон 1..4 (ORDER_COUNT); значение вне диапазона отклоняется. Смена ордера пересчитывает матрицу и сохраняет выбранные ячейки каждого ордера отдельно.</dd>
+
+                <dt id="term-track" data-term="трек" data-tip="Номер участника от 1 до 20 внутри кадра.">трек</dt>
+                <dd>Трек — позиция в кадре, у которой есть глубина и волна. Всего 20 треков (TRACK_COUNT). Треки, перечисленные в отключении, не входят в активные и не влияют на лидера, поле и решение.</dd>
+
+                <dt id="term-window" data-term="окно" data-tip="Длина скользящего окна в шагах.">окно</dt>
+                <dd>Окно задаёт, сколько последних значений архива участвует в подсчёте глубин. Окно должно быть положительным и не больше размера архива. В интерфейсе доступны значения 60, 120 и 240; стартовое значение 240.</dd>
+
+                <dt id="term-step" data-term="шаг" data-tip="Номер позиции в архиве, он же номер кадра.">шаг</dt>
+                <dd>Шаг t принимает значения от окна до размера архива. Кадр на шаге t описывает окно, заканчивающееся в t. Смещение назад (H-back) выбирает кадр t = N − H-back, где N — последний шаг.</dd>
+
+                <dt id="term-frame" data-term="кадр" data-tip="Состояние на одном шаге: глубины, волна, поле, пики.">кадр</dt>
+                <dd>Кадр содержит шаг, ордер, окно, начало окна, значение события, глубины всех треков, волну, гистограмму, поле, пики и список активных треков. Кадры строятся последовательно: каждый следующий отличается от предыдущего одним вошедшим и одним вышедшим значением.</dd>
+
+                <dt id="term-depth" data-term="глубина" data-tip="Сколько раз значение трека встретилось в окне.">глубина</dt>
+                <dd>Глубина трека — число вхождений его значения в текущее окно, от 0 до window. Глубины всех треков образуют вектор, по которому считаются гистограмма, поле и волна.</dd>
+
+                <dt id="term-histogram" data-term="гистограмма" data-tip="Число активных треков на каждой глубине.">гистограмма</dt>
+                <dd>Гистограмма сопоставляет глубине d число активных треков с такой глубиной. Длина гистограммы равна window + 1.</dd>
+
+                <dt id="term-field" data-term="поле" data-tip="Разность соседних столбцов гистограммы.">поле</dt>
+                <dd>Поле определяется как field[d] = histogram[d] − histogram[d + 1]. Оно показывает, насколько глубина d населённее следующей. Длина поля равна window + 1; пики ищутся по полю.</dd>
+
+                <dt id="term-wave" data-term="волна" data-tip="Значение трека в шкале поля.">волна</dt>
+                <dd>Волна трека равна field[глубина трека]. По волне треки сравниваются между собой: лидер — трек с наибольшей волной. Волна меняется при переходе трека на другую глубину и при изменении поля.</dd>
+
+                <dt id="term-peak" data-term="пик" data-tip="Локальный максимум поля с положительным значением.">пик</dt>
+                <dd>Пик — глубина d, где field[d] &gt; 0 и значение строго больше соседей слева и справа; край поля считается границей. Пик хранит глубину, чётность, высоту, плато и состав.</dd>
+
+                <dt id="term-parity" data-term="чётность" data-tip="Остаток глубины по модулю два.">чётность</dt>
+                <dd>Чётность пика равна depth % 2. Она различает пики на чётных и нечётных глубинах при равной высоте.</dd>
+
+                <dt id="term-span" data-term="плато" data-tip="Отрезок глубин с одинаковым значением поля.">плато</dt>
+                <dd>Плато — пара границ [lo, hi], на которой поле держит одно значение. Высота пика равна значению поля на плато.</dd>
+
+                <dt id="term-members" data-term="состав" data-tip="Треки, стоящие на глубине пика.">состав</dt>
+                <dd>Состав пика — треки, чья глубина равна глубине пика. Состав меняется при входе и выходе значений и фиксируется событием смены состава.</dd>
+
+                <dt id="term-transition" data-term="переход" data-tip="Изменение трека между соседними кадрами.">переход</dt>
+                <dd>Переход хранит глубину до и после, значение волны до и после, разность, направление, доступность шага вниз и вверх, а также две части вклада: field_part и joint_part.</dd>
+
+                <dt id="term-joint" data-term="стык" data-tip="Вклад перехода трека между глубинами.">стык</dt>
+                <dd>Стык описывается величиной joint_part = field[depth_to] − field[depth_from]: насколько поле на новой глубине отличается от поля на прежней. Вторая часть, field_part, равна изменению поля на прежней глубине между кадрами. Сумма частей равна разности волны трека: field_part + joint_part = delta.</dd>
+
+                <dt id="term-behavior" data-term="поведение" data-tip="Классификация перехода: усиление, затухание, удержание.">поведение</dt>
+                <dd>Вид поведения определяется знаком разности: усиление при росте, затухание при падении, удержание при равенстве. Дополнительно отмечаются смена направления (turned) и возврат значения, уже встречавшегося в истории трека (returned).</dd>
+
+                <dt id="term-link" data-term="связь пиков" data-tip="Сопоставление пиков двух соседних кадров.">связь пиков</dt>
+                <dd>Связь пиков строится по общим участникам (continues) или по сдвигу глубины не больше одного шага (moved). Связь помечается неоднозначной, если у пика несколько продолжений или несколько источников с одинаковым числом общих участников.</dd>
+
+                <dt id="term-episode" data-term="эпизод" data-tip="Линия пика во времени от рождения до закрытия.">эпизод</dt>
+                <dd>Эпизод хранит номер линии, шаг рождения, шаг обнаружения, шаг закрытия, глубину, чётность, состав, ядро, непрерывность, родителей и список событий. Эпизод без обнаружения и с закрытием считается ложным стартом.</dd>
+
+                <dt id="term-episode-event" data-term="событие эпизода" data-tip="Изменение линии: рождение, подтверждение, распад и другие.">событие эпизода</dt>
+                <dd>Виды событий: рождение, подтверждение, смена состава, смена ядра, ослабление, распад, разделение, слияние. У события есть шаг, состав, ядро, глубина и момент доступности.</dd>
+
+                <dt id="term-continuity" data-term="непрерывность" data-tip="Сколько шагов линия держится к текущему кадру.">непрерывность</dt>
+                <dd>Непрерывность равна числу шагов от рождения до текущего кадра включительно, но не больше сохранённого значения эпизода.</dd>
+
+                <dt id="term-false-start" data-term="ложный старт" data-tip="Эпизод, закрытый без обнаружения.">ложный старт</dt>
+                <dd>Ложный старт — эпизод, у которого шаг обнаружения отсутствует, а шаг закрытия задан. Такие эпизоды не попадают в ядро.</dd>
+
+                <dt id="term-core" data-term="ядро" data-tip="Текущие участники пика, державшиеся не менее половины жизни линии.">ядро</dt>
+                <dd>Ядро линии собирается из состава её пика: трек входит в ядро, если он входит в состав на текущем кадре и присутствовал в составе не менее половины шагов жизни линии, то есть доля presence / continuity не меньше 0,5. Ядро кадра — объединение ядер линий, у которых обнаружение уже наступило; линия без обнаружения в ядро не попадает. Ядро входит в условие решения: кандидат должен быть в ядре.</dd>
+
+                <dt id="term-leader" data-term="лидер" data-tip="Трек с наибольшей волной среди активных.">лидер</dt>
+                <dd>Лидер определяется на каждом кадре: берётся наибольшая волна среди активных треков, лидерами становятся все треки с таким значением. Если лидеров несколько, фиксируется равенство.</dd>
+
+                <dt id="term-tie" data-term="равенство" data-tip="Несколько треков делят первое место.">равенство</dt>
+                <dd>Равенство означает, что наибольшую волну имеют два трека или больше. При равенстве кандидат возможен только при единственном растущем лидере в ядре, и его рост должен быть строго больше роста каждого остального лидера; иначе выносится отказ с основанием «равенство первых мест».</dd>
+
+                <dt id="term-gap" data-term="отрыв" data-tip="Разница между волной лидера и лучшей волной остальных.">отрыв</dt>
+                <dd>Отрыв равен волне лидера минус наибольшая волна среди треков ниже первого места. Если соперника нет, отрыв не определён. Отрыв используется при подборе аналогов.</dd>
+
+                <dt id="term-gap-field" data-term="gap" data-tip="Имя поля отрыва в записях лидерства и аналога.">gap</dt>
+                <dd>Поле gap хранит отрыв в Leadership и в Analogue; в состоянии кадра оно выводится как «отрыв». Сравнение аналогов требует совпадения gap.</dd>
+
+                <dt id="term-rival" data-term="соперник" data-tip="Наибольшая волна среди треков ниже первого места.">соперник</dt>
+                <dd>Соперник (rival_wave) — максимальная волна среди треков, не входящих в лидеры. Если таких треков нет, значение отсутствует.</dd>
+
+                <dt id="term-growth" data-term="рост" data-tip="Изменение волны лидера к предыдущему кадру.">рост</dt>
+                <dd>Рост считается для каждого лидера как разность его волны и волны на предыдущем кадре. На первом кадре рост равен нулю.</dd>
+
+                <dt id="term-decision" data-term="решение" data-tip="Кандидат или отказ на кадре с основанием и горизонтом.">решение</dt>
+                <dd>Решение хранит шаг, трек или его отсутствие, вид, основание, горизонт, список кандидатов, признак равенства и момент доступности. Решения записываются в базу и не изменяются.</dd>
+
+                <dt id="term-candidate" data-term="кандидат" data-tip="Решение с выбранным треком.">кандидат</dt>
+                <dd>Кандидат выносится, когда лидер растёт и входит в ядро. При равенстве кандидат возможен только при единственном растущем лидере в ядре, чей рост строго больше роста каждого остального лидера.</dd>
+
+                <dt id="term-refusal" data-term="отказ" data-tip="Решение без выбранного трека.">отказ</dt>
+                <dd>Отказ выносится при равенстве первых мест, при отсутствии роста у всех лидеров и при отсутствии растущего лидера в ядре. Основание отказа сохраняется в решении.</dd>
+
+                <dt id="term-horizon" data-term="горизонт" data-tip="Число шагов вперёд для проверки решения.">горизонт</dt>
+                <dd>Горизонты равны 1, 2 и 3 шагам. На каждом горизонте проверяются ожидание процесса и ожидание события.</dd>
+
+                <dt id="term-expectation" data-term="ожидание" data-tip="Проверяемое утверждение на горизонте.">ожидание</dt>
+                <dd>Ожидание процесса: лидер удерживает первое место. Ожидание события: значение события на шаге t + h равно выбранному треку.</dd>
+
+                <dt id="term-outcome" data-term="исход" data-tip="Результат проверки ожидания на горизонте.">исход</dt>
+                <dd>Исход хранит шаг, горизонт, момент доступности, трек, признак процесса и признак события. Признак процесса истинен, если трек остался в лидерах; признак события истинен, если значение события совпало с треком.</dd>
+
+                <dt id="term-fact" data-term="факт" data-tip="Наблюдённые значения на шаге t + h.">факт</dt>
+                <dd>Факт — значение события и список лидеров на шаге t + h. Он доступен только после этого шага; карточка фактов показывает исходы для текущего кадра и скрывается, если кадр сменился.</dd>
+
+                <dt id="term-run" data-term="прогон" data-tip="Запись расчёта с фиксированной конфигурацией.">прогон</dt>
+                <dd>Прогон хранит источник, ордер, окно, алгоритм, отключённые треки, время начала и окончания и состояние: сбор или готов. Комбинация источника, ордера, окна, алгоритма и отключённых треков уникальна.</dd>
+
+                <dt id="term-source" data-term="источник" data-tip="Запись файла с путём и контрольной суммой.">источник</dt>
+                <dd>Источник хранит путь, контрольную сумму и число строк. Прогоны ссылаются на источник, поэтому один файл может обслуживать несколько конфигураций.</dd>
+
+                <dt id="term-algorithm" data-term="алгоритм" data-tip="Имя версии расчёта траектории.">алгоритм</dt>
+                <dd>Текущая версия расчёта — trajectory-3. Поиск готового прогона отбирает записи по этому имени, поэтому прогон с другой версией не подменяет текущий.</dd>
+
+                <dt id="term-analogue" data-term="аналог" data-tip="Кадр того же прогона с совпадающим лидерством и созревшим исходом.">аналог</dt>
+                <dd>Аналог подбирается по совпадению волны лидера, отрыва, признака равенства и размера ядра. Его исход должен быть уже доступен, а окно не должно перекрывать текущий кадр. Аналог хранит событие, горизонт, момент созревания и признаки процесса и события.</dd>
+
+                <dt id="term-counterexample" data-term="контрпример" data-tip="Аналог с другим исходом.">контрпример</dt>
+                <dd>Контрпример выбирается среди аналогов: сначала берётся аналог с промахом по событию, если текущее решение попало, иначе первый аналог с определённым исходом.</dd>
+
+                <dt id="term-proposal" data-term="предложение" data-tip="Неизменяемая запись наблюдателя до проверки.">предложение</dt>
+                <dd>Предложение хранит прогон, шаг, вид, текст, доказательства и момент доступности. Виды: паттерн, гипотеза, правило, навык, вывод.</dd>
+
+                <dt id="term-check" data-term="проверка" data-tip="Вердикт по предложению на горизонте.">проверка</dt>
+                <dd>Проверка связывает предложение с горизонтом и хранит вердикт: поддержано, опровергнуто или отказ. Для одного предложения и горизонта допустима одна проверка.</dd>
+
+                <dt id="term-hypothesis" data-term="гипотеза" data-tip="Версионированная запись по ключу.">гипотеза</dt>
+                <dd>Гипотеза получает следующую версию по своему ключу; прежние версии не переписываются. Статусы: предложена, подтверждена, опровергнута.</dd>
+
+                <dt id="term-verdict" data-term="вердикт" data-tip="Итог проверки предложения.">вердикт</dt>
+                <dd>Вердикт принимает значения «поддержано», «опровергнуто» и «отказ». Отказ выносится, когда решение не выбрало трек.</dd>
+
+                <dt id="term-agent" data-term="агент" data-tip="Способ выбора с бюджетом один.">агент</dt>
+                <dd>Сравниваются три способа: исходное решение, агент кадра и агент с историей. Агент кадра смотрит только на лидера, рост и равенство; агент с историей учитывает сценарии ослабления и возврата.</dd>
+
+                <dt id="term-coverage" data-term="покрытие" data-tip="Доля кадров, на которых агент сделал выбор.">покрытие</dt>
+                <dd>Покрытие равно числу выборов, делённому на число кадров с доступным фактом. Отказы в числитель не входят.</dd>
+
+                <dt id="term-path-sum" data-term="сумма путей" data-tip="Сумма волн активных треков с кратностью глубин.">сумма путей</dt>
+                <dd>Сумма путей разделяет положительные и отрицательные волны, хранит кратность глубин, число ячеек и величину repeated = total − cells. Ячейки считаются по полю на глубинах, занятых треками.</dd>
+
+                <dt id="term-multiplicity" data-term="кратность" data-tip="Число треков на каждой занятой глубине.">кратность</dt>
+                <dd>Кратность — упорядоченные пары «глубина — число треков» для активных треков кадра.</dd>
+
+                <dt id="term-subtract" data-term="вычитание" data-tip="Удаление готовой кривой из фиксированной суммы.">вычитание</dt>
+                <dd>Вычитание возвращает total − curve при неизменном окружении. Арифметический вклад трека равен его собственному значению в общей шкале.</dd>
+
+                <dt id="term-disable" data-term="отключение" data-tip="Исключение треков с полным пересчётом.">отключение</dt>
+                <dd>Отключение убирает треки из активных и пересчитывает траекторию целиком: поле, волну, лидера и решение. Сравнение показывает разницу кадра с отключением и без него.</dd>
+
+                <dt id="term-phase" data-term="фаза" data-tip="Угол комплексной проекции в интервале (−π, π].">фаза</dt>
+                <dd>Фаза приводится к интервалу (−π, π]. Она не интерпретируется, если модуль ниже 0,25 или число отсчётов меньше четырёх; в этом случае значение отсутствует.</dd>
+
+                <dt id="term-projection" data-term="проекция" data-tip="Комплексная сумма ряда по окну с весами.">проекция</dt>
+                <dd>Проекция считается как C(f, X) = Σ w[j] r[X − j] exp(+2πi f j) по окну, заканчивающемуся в X, с весами Хэнна. Медленная составляющая снимается средним по окну и возвращается отдельно как trend.</dd>
+
+                <dt id="term-module" data-term="модуль" data-tip="Абсолютная величина комплексной проекции.">модуль</dt>
+                <dd>Модуль равен |C|. Порог 0,25 отделяет проекции, у которых фаза считается устойчивой.</dd>
+
+                <dt id="term-scenario" data-term="сценарий" data-tip="Предположение о треке с условием отмены.">сценарий</dt>
+                <dd>Сценарий хранит вид, трек, шаг начала, статус, доказательства, условие отмены, второй трек и список обновлений. Виды: исчерпал, подавлен, обогнали, возврат.</dd>
+
+                <dt id="term-scenario-update" data-term="обновление сценария" data-tip="Запись об отмене сценария на шаге.">обновление сценария</dt>
+                <dd>Обновление хранит шаг, статус, примечание и момент доступности. Сценарий виден на шаге, только если его начало не позже шага и отмена ещё не наступила.</dd>
+
+                <dt id="term-matrix" data-term="матрица" data-tip="Таблица значений окна по ордерам и трекам.">матрица</dt>
+                <dd>Матрица показывает столбцы шагов окна и строки глубин; значение ячейки равно числу треков на этой глубине в этом шаге. Размер матрицы задаётся отдельно и ограничен размером архива; уменьшение размера обрезает выбранные ячейки.</dd>
+
+                <dt id="term-cell" data-term="ячейка" data-tip="Отмеченная пара «шаг — глубина» в окне.">ячейка</dt>
+                <dd>Ячейка задаётся парой «шаг — глубина» и выбирается щелчком с нажатой клавишей Ctrl; отметки хранятся по каждому ордеру отдельно. При уменьшении окна ячейки вне окна удаляются.</dd>
+
+                <dt id="term-winner-track" data-term="трек-победитель" data-tip="Трек, определённый по окну матрицы.">трек-победитель</dt>
+                <dd>Трек-победитель вычисляется для каждого ордера по окну матрицы и показывается в списке треков. При смещении H-back больше нуля он равен значению строки H-back − 1, то есть последнему событию истории перед матрицей.</dd>
+
+                <dt id="term-deep-mode" data-term="режим сдвига" data-tip="Способ построения разностных волн.">режим сдвига</dt>
+                <dd>Режимы: Stazis, Deep Y и Smart. Режим хранится в свойствах файла и применяется при пересчёте разностных волн.</dd>
+
+                <dt id="term-hints" data-term="подсказка" data-tip="Карточки по текущему кадру.">подсказка</dt>
+                <dd>Подсказки собираются из состояния кадра и показывают лидера, отрыв, решение и сценарии. Без пересчёта выводится текст о том, что подсказки появятся после пересчёта.</dd>
+
+                <dt id="term-state" data-term="состояние" data-tip="Снимок кадра в словаре.">состояние</dt>
+                <dd>Состояние содержит шаг, ордер, окно, начало окна, событие, глубины, волну, поле, пики, лидерство, эпизоды, сценарии и решение. Все записи фильтруются по моменту доступности.</dd>
+
+                <dt id="term-available" data-term="доступность" data-tip="Момент, с которого запись видна на шаге.">доступность</dt>
+                <dd>Момент доступности задаёт шаг, начиная с которого запись попадает в состояние. Записи с более поздним моментом скрыты, поэтому расчёт не использует будущее.</dd>
+
+                <dt id="term-observer" data-term="наблюдатель" data-tip="Модуль аналогий, контрпримеров и журнала.">наблюдатель</dt>
+                <dd>Наблюдатель читает состояние на шаге, подбирает аналоги и контрпример, ведёт журнал предложений, проверок и гипотез и сравнивает три способа выбора. Записи пишутся в отдельную базу observer.db.</dd>
+
+                <dt id="term-journal" data-term="журнал" data-tip="Хранилище прогонов и записей наблюдателя.">журнал</dt>
+                <dd>Журнал траекторий хранится в trajectory.db, записи наблюдателя — в observer.db. Обе базы создаются по схеме при первом обращении.</dd>
+            </dl>
+        </section>
+    </main>
+</div>
+<div id="tip" role="tooltip"></div>
+<script>
+(function () {
+    "use strict";
+
+    var main = document.getElementById("main");
+    var tocNav = document.getElementById("toc");
+    var tocBox = document.getElementById("toc-box");
+    var tip = document.getElementById("tip");
+    var input = document.getElementById("q");
+    var status = document.getElementById("q-status");
+    var results = document.getElementById("q-results");
+    var links = [];
+    var index = [];
+    var terms = [];
+    var counter = 0;
+    var timer = null;
+
+    function norm(value) {
+        return (value || "").replace(/\s+/g, " ").trim().toLowerCase();
+    }
+
+    function escapeHtml(value) {
+        return value.replace(/[&<>"]/g, function (ch) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch];
+        });
+    }
+
+    function buildToc() {
+        var root = document.createElement("ol");
+        root.className = "toc-list";
+        Array.prototype.forEach.call(main.children, function (section) {
+            if (section.tagName !== "SECTION" || !section.id) {
+                return;
+            }
+            var head = section.querySelector(":scope > h2[id]");
+            if (!head) {
+                return;
+            }
+            var item = document.createElement("li");
+            var link = document.createElement("a");
+            link.href = "#" + head.id;
+            link.textContent = head.textContent;
+            item.appendChild(link);
+            links.push({ link: link, target: head });
+            var subs = Array.prototype.filter.call(section.children, function (node) {
+                return node.tagName === "H3" && node.id;
+            });
+            if (subs.length) {
+                var sub = document.createElement("ol");
+                sub.className = "toc-sub";
+                subs.forEach(function (heading) {
+                    var subItem = document.createElement("li");
+                    var subLink = document.createElement("a");
+                    subLink.href = "#" + heading.id;
+                    subLink.textContent = heading.textContent;
+                    subItem.appendChild(subLink);
+                    sub.appendChild(subItem);
+                    links.push({ link: subLink, target: heading });
+                });
+                item.appendChild(sub);
+            }
+            root.appendChild(item);
+        });
+        tocNav.appendChild(root);
+    }
+
+    function markActive() {
+        if (!links.length) {
+            return;
+        }
+        var current = links[0];
+        links.forEach(function (item) {
+            if (item.target.getBoundingClientRect().top - 120 <= 0) {
+                current = item;
+            }
+        });
+        links.forEach(function (item) {
+            var on = item === current;
+            item.link.classList.toggle("active", on);
+            if (on) {
+                item.link.setAttribute("aria-current", "true");
+            } else {
+                item.link.removeAttribute("aria-current");
+            }
+        });
+    }
+
+    function flash(node) {
+        if (!node) {
+            return;
+        }
+        node.classList.remove("flash");
+        void node.offsetWidth;
+        node.classList.add("flash");
+        window.setTimeout(function () {
+            node.classList.remove("flash");
+        }, 1900);
+    }
+
+    function goTo(id, push) {
+        if (!id) {
+            return false;
+        }
+        var node = document.getElementById(id);
+        if (!node) {
+            return false;
+        }
+        if (push && window.location.hash !== "#" + id) {
+            window.history.pushState(null, "", "#" + id);
+        }
+        node.scrollIntoView({ behavior: "smooth", block: "start" });
+        flash(node);
+        if (tocBox && window.matchMedia("(max-width: 1023px)").matches) {
+            tocBox.open = false;
+        }
+        return true;
+    }
+
+    function buildPattern(word) {
+        var parts = word.split(/\s+/).map(function (part) {
+            return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        });
+        return new RegExp("(?<![\\p{L}\\p{N}])(" + parts.join("\\s+") + ")(?![\\p{L}\\p{N}])", "iu");
+    }
+
+    function collectTerms() {
+        Array.prototype.forEach.call(document.querySelectorAll("#glossary dt[data-term]"), function (dt) {
+            terms.push({
+                id: dt.id,
+                word: dt.getAttribute("data-term"),
+                tip: dt.getAttribute("data-tip") || "",
+                pattern: buildPattern(dt.getAttribute("data-term"))
+            });
+        });
+        terms.sort(function (left, right) {
+            return right.word.length - left.word.length;
+        });
+    }
+
+    function findMatch(block, pattern) {
+        var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+            acceptNode: function (node) {
+                if (!node.nodeValue || !node.nodeValue.trim()) {
+                    return NodeFilter.FILTER_REJECT;
+                }
+                if (node.parentNode.closest("a, code, .term")) {
+                    return NodeFilter.FILTER_REJECT;
+                }
+                return NodeFilter.FILTER_ACCEPT;
+            }
+        });
+        var node = walker.nextNode();
+        while (node) {
+            var match = pattern.exec(node.nodeValue);
+            if (match) {
+                return { node: node, match: match };
+            }
+            node = walker.nextNode();
+        }
+        return null;
+    }
+
+    function wrapTerm(found, term) {
+        var node = found.node;
+        var match = found.match;
+        var text = node.nodeValue;
+        var before = text.slice(0, match.index);
+        var after = text.slice(match.index + match[0].length);
+        var link = document.createElement("a");
+        link.className = "term";
+        link.href = "#" + term.id;
+        link.setAttribute("data-tip", term.tip);
+        link.setAttribute("aria-describedby", "tip");
+        link.textContent = match[0];
+        var parent = node.parentNode;
+        if (before) {
+            parent.insertBefore(document.createTextNode(before), node);
+        }
+        parent.insertBefore(link, node);
+        if (after) {
+            parent.insertBefore(document.createTextNode(after), node);
+        }
+        parent.removeChild(node);
+    }
+
+    function linkBlocks() {
+        Array.prototype.forEach.call(main.querySelectorAll("p, td, th"), function (block) {
+            if (block.closest("#glossary") || block.closest("a")) {
+                return;
+            }
+            var used = {};
+            terms.forEach(function (term) {
+                if (used[term.id]) {
+                    return;
+                }
+                var found = findMatch(block, term.pattern);
+                if (!found) {
+                    return;
+                }
+                wrapTerm(found, term);
+                used[term.id] = true;
+            });
+        });
+    }
+
+    function ensureId(node) {
+        var host = node;
+        if (node.tagName === "TD" || node.tagName === "TH") {
+            host = node.closest("table") || node;
+        }
+        if (!host.id) {
+            counter += 1;
+            host.id = "blk-" + counter;
+        }
+        return host.id;
+    }
+
+    function buildIndex() {
+        var label = "";
+        Array.prototype.forEach.call(
+            main.querySelectorAll("h2[id], h3[id], p, li, dt, dd, figcaption, td, th"),
+            function (node) {
+                if (node.tagName === "H2" || node.tagName === "H3") {
+                    label = node.textContent;
+                }
+                var text = norm(node.textContent);
+                if (!text) {
+                    return;
+                }
+                index.push({
+                    id: ensureId(node),
+                    text: text,
+                    label: label || "Справочник"
+                });
+            }
+        );
+    }
+
+    function snippet(text, tokens) {
+        var lower = text.toLowerCase();
+        var at = -1;
+        tokens.forEach(function (token) {
+            var pos = lower.indexOf(token);
+            if (pos !== -1 && (at === -1 || pos < at)) {
+                at = pos;
+            }
+        });
+        if (at === -1) {
+            at = 0;
+        }
+        var start = Math.max(0, at - 60);
+        var end = Math.min(text.length, at + 140);
+        var piece = (start > 0 ? "… " : "") + text.slice(start, end) + (end < text.length ? " …" : "");
+        var safe = escapeHtml(piece);
+        tokens.forEach(function (token) {
+            var pattern = new RegExp("(" + token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
+            safe = safe.replace(pattern, "<mark>$1</mark>");
+        });
+        return safe;
+    }
+
+    function search(query) {
+        var tokens = norm(query).split(" ").filter(Boolean);
+        if (!tokens.length) {
+            return [];
+        }
+        var found = [];
+        for (var i = 0; i < index.length && found.length < 12; i += 1) {
+            var entry = index[i];
+            var ok = tokens.every(function (token) {
+                return entry.text.indexOf(token) !== -1;
+            });
+            if (ok) {
+                found.push(entry);
+            }
+        }
+        return found;
+    }
+
+    function render(items, tokens) {
+        results.textContent = "";
+        if (!tokens.length) {
+            results.hidden = true;
+            status.textContent = "";
+            status.classList.remove("empty");
+            return;
+        }
+        if (!items.length) {
+            results.hidden = true;
+            status.textContent = "Ничего не найдено. Проверьте написание или откройте оглавление.";
+            status.classList.add("empty");
+            return;
+        }
+        status.classList.remove("empty");
+        status.textContent = "Найдено: " + items.length;
+        items.forEach(function (entry) {
+            var item = document.createElement("li");
+            var link = document.createElement("a");
+            link.href = "#" + entry.id;
+            link.innerHTML = '<span class="where">' + escapeHtml(entry.label) + "</span>" + snippet(entry.text, tokens);
+            item.appendChild(link);
+            results.appendChild(item);
+        });
+        results.hidden = false;
+    }
+
+    function runSearch() {
+        var tokens = norm(input.value).split(" ").filter(Boolean);
+        render(search(input.value), tokens);
+    }
+
+    function showTip(link) {
+        var text = link.getAttribute("data-tip");
+        if (!text) {
+            return;
+        }
+        tip.textContent = text;
+        tip.classList.add("on");
+        var box = link.getBoundingClientRect();
+        var rect = tip.getBoundingClientRect();
+        var left = Math.min(Math.max(8, box.left), window.innerWidth - rect.width - 8);
+        var top = box.top - rect.height - 8;
+        if (top < 8) {
+            top = box.bottom + 8;
+        }
+        tip.style.left = left + "px";
+        tip.style.top = top + "px";
+    }
+
+    function hideTip() {
+        tip.classList.remove("on");
+    }
+
+    buildToc();
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+        tocBox.open = false;
+    }
+    collectTerms();
+    linkBlocks();
+    buildIndex();
+
+    window.addEventListener("scroll", function () {
+        window.requestAnimationFrame(markActive);
+        hideTip();
+    }, { passive: true });
+
+    window.addEventListener("resize", hideTip);
+
+    window.addEventListener("hashchange", function () {
+        goTo(decodeURIComponent(window.location.hash.slice(1)), false);
+    });
+
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+            hideTip();
+            results.hidden = true;
+        }
+    });
+
+    main.addEventListener("click", function (event) {
+        var link = event.target.closest(".term");
+        if (!link) {
+            return;
+        }
+        event.preventDefault();
+        goTo(link.getAttribute("href").slice(1), true);
+    });
+
+    main.addEventListener("mouseover", function (event) {
+        var link = event.target.closest(".term");
+        if (link) {
+            showTip(link);
+        }
+    });
+
+    main.addEventListener("mouseout", function (event) {
+        if (event.target.closest(".term")) {
+            hideTip();
+        }
+    });
+
+    main.addEventListener("focusin", function (event) {
+        var link = event.target.closest(".term");
+        if (link) {
+            showTip(link);
+        }
+    });
+
+    main.addEventListener("focusout", function (event) {
+        if (event.target.closest(".term")) {
+            hideTip();
+        }
+    });
+
+    input.addEventListener("input", function () {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(runSearch, 120);
+    });
+
+    input.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+            var first = results.querySelector("a");
+            if (first) {
+                event.preventDefault();
+                goTo(first.getAttribute("href").slice(1), true);
+                results.hidden = true;
+            }
+        }
+        if (event.key === "Escape") {
+            input.value = "";
+            runSearch();
+        }
+    });
+
+    results.addEventListener("click", function (event) {
+        var link = event.target.closest("a");
+        if (!link) {
+            return;
+        }
+        event.preventDefault();
+        goTo(link.getAttribute("href").slice(1), true);
+        results.hidden = true;
+        input.blur();
+    });
+
+    document.addEventListener("click", function (event) {
+        if (!event.target.closest(".search")) {
+            results.hidden = true;
+        }
+    });
+
+    markActive();
+
+    if (window.location.hash.length > 1) {
+        goTo(decodeURIComponent(window.location.hash.slice(1)), false);
+    }
+})();
+</script>
+</body>
+</html>

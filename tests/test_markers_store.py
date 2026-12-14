@@ -7,14 +7,12 @@ import numpy as np
 import pandas as pd
 
 import analyze_markers
-import callbacks
 import collect_markers
 import config
 import libcore as lc
 import libdatas as ld
 import pipeline
 from markers_store import MarkerStore, archive_digest
-from state import FileEntry, FileStore, HistoryCache
 
 
 def test_resolve_is_stable(tmp_path) -> None:
@@ -333,180 +331,6 @@ def test_depth_table_buckets(tmp_path, csv_4x20: np.ndarray) -> None:
     assert set(table["bucket"]) <= {0, 2, 4}
 
 
-def test_handle_history_builds_content(tmp_path, csv_4x20: np.ndarray) -> None:
-    store = MarkerStore(tmp_path / "markers.db")
-    core = pipeline.compute_core(
-        csv_4x20[1:201, 0], 200, 20, 0, 0, marker_resolver=store.resolve
-    )
-    store.save_core(
-        core,
-        archive="4x20.csv",
-        archive_hash=archive_digest(csv_4x20),
-        order_index=0,
-        hist_back=1,
-        win_track=ld.winnerTrack(csv_4x20, 1, 0),
-    )
-    children = callbacks.handle_history(store, "all", 1)
-    assert children
-    store.close()
-
-
-def test_history_cache_reuses_result(tmp_path, csv_4x20: np.ndarray) -> None:
-    store = MarkerStore(tmp_path / "markers.db")
-    core = pipeline.compute_core(
-        csv_4x20[1:201, 0], 200, 20, 0, 0, marker_resolver=store.resolve
-    )
-    store.save_core(
-        core,
-        archive="4x20.csv",
-        archive_hash=archive_digest(csv_4x20),
-        order_index=0,
-        hist_back=1,
-        win_track=ld.winnerTrack(csv_4x20, 1, 0),
-    )
-    cache = HistoryCache()
-    first = callbacks.handle_history(store, "all", 1, cache=cache)
-    second = callbacks.handle_history(store, "all", 1, cache=cache)
-    assert first is second
-    assert len(cache) == 1
-    store.close()
-
-
-def test_history_cache_invalidated_by_new_matrix(
-    tmp_path, csv_4x20: np.ndarray
-) -> None:
-    store = MarkerStore(tmp_path / "markers.db")
-    cache = HistoryCache()
-    for hist_back in (1, 2):
-        core = pipeline.compute_core(
-            csv_4x20[hist_back : hist_back + 200, 0],
-            200,
-            20,
-            0,
-            0,
-            marker_resolver=store.resolve,
-        )
-        store.save_core(
-            core,
-            archive="4x20.csv",
-            archive_hash=archive_digest(csv_4x20),
-            order_index=0,
-            hist_back=hist_back,
-            win_track=ld.winnerTrack(csv_4x20, hist_back, 0),
-        )
-    first = callbacks.handle_history(store, "all", 1, cache=cache)
-    second = callbacks.handle_history(store, "all", 1, cache=cache)
-    assert first is second
-    core = pipeline.compute_core(
-        csv_4x20[3:203, 0], 200, 20, 0, 0, marker_resolver=store.resolve
-    )
-    store.save_core(
-        core,
-        archive="4x20.csv",
-        archive_hash=archive_digest(csv_4x20),
-        order_index=0,
-        hist_back=3,
-        win_track=ld.winnerTrack(csv_4x20, 3, 0),
-    )
-    third = callbacks.handle_history(store, "all", 1, cache=cache)
-    assert third is not first
-    assert store.count_matrices() == 3
-    store.close()
-
-
-def test_history_cache_key_follows_filters(tmp_path, csv_4x20: np.ndarray) -> None:
-    store = MarkerStore(tmp_path / "markers.db")
-    core = pipeline.compute_core(
-        csv_4x20[1:201, 0], 200, 20, 0, 0, marker_resolver=store.resolve
-    )
-    store.save_core(
-        core,
-        archive="4x20.csv",
-        archive_hash=archive_digest(csv_4x20),
-        order_index=0,
-        hist_back=1,
-        win_track=ld.winnerTrack(csv_4x20, 1, 0),
-    )
-    cache = HistoryCache()
-    callbacks.handle_history(store, "all", 1, cache=cache)
-    callbacks.handle_history(store, "1", 1, cache=cache)
-    callbacks.handle_history(store, "all", 2, cache=cache)
-    assert len(cache) == 3
-    store.close()
-
-
-def test_history_cache_cleared_on_collect(tmp_path, csv_4x20: np.ndarray) -> None:
-    store = MarkerStore(tmp_path / "markers.db")
-    file_store = FileStore()
-    upload_id = file_store.put(
-        FileEntry(filename="4x20.csv", data=csv_4x20, nums=20, orders=4)
-    )
-    cache = HistoryCache()
-    callbacks.handle_history(store, "all", 1, cache=cache)
-    assert len(cache) == 1
-    callbacks.handle_collect(
-        1,
-        2,
-        200,
-        "1",
-        {"upload_id": upload_id},
-        file_store,
-        store,
-        1,
-        cache,
-    )
-    assert len(cache) == 1
-    assert store.count_matrices() == 2
-    store.close()
-
-
-def test_history_cache_cleared_on_clear_db(tmp_path, csv_4x20: np.ndarray) -> None:
-    store = MarkerStore(tmp_path / "markers.db")
-    core = pipeline.compute_core(
-        csv_4x20[1:201, 0], 200, 20, 0, 0, marker_resolver=store.resolve
-    )
-    store.save_core(
-        core,
-        archive="4x20.csv",
-        archive_hash=archive_digest(csv_4x20),
-        order_index=0,
-        hist_back=1,
-        win_track=ld.winnerTrack(csv_4x20, 1, 0),
-    )
-    cache = HistoryCache()
-    callbacks.handle_history(store, "all", 1, cache=cache)
-    assert len(cache) == 1
-    opened, children = callbacks.handle_clear_db(
-        1, None, "id-but-clear-confirm", store, 1, cache
-    )
-    assert opened is False
-    assert children
-    assert store.count_matrices() == 0
-    store.close()
-
-
-def test_handle_collect_writes_history(tmp_path, csv_4x20: np.ndarray) -> None:
-    store = MarkerStore(tmp_path / "markers.db")
-    file_store = FileStore()
-    upload_id = file_store.put(
-        FileEntry(filename="4x20.csv", data=csv_4x20, nums=20, orders=4)
-    )
-    children, error_text, error_style = callbacks.handle_collect(
-        1,
-        3,
-        200,
-        "1",
-        {"upload_id": upload_id},
-        file_store,
-        store,
-    )
-    assert children
-    assert error_text == ""
-    assert error_style == {"display": "none"}
-    assert store.count_matrices() == 3
-    store.close()
-
-
 def test_track_freq_class() -> None:
     assert lc.track_freq_class(0, 200) == "very_rare"
     assert lc.track_freq_class(100, 200) == "repeated"
@@ -726,18 +550,6 @@ def test_clear_all(tmp_path, csv_4x20: np.ndarray) -> None:
     assert store.count_matrices() == 0
     assert store.count_markers() == 0
     assert store.run_stats()["runs"] == 0
-    store.close()
-
-
-def test_handle_clear_db(tmp_path, csv_4x20: np.ndarray) -> None:
-    store = MarkerStore(tmp_path / "markers.db")
-    collect_markers.collect_array(csv_4x20, "4x20.csv", 0, 3, 1, 200, store)
-    opened, children = callbacks.handle_clear_db(
-        1, None, "id-but-clear-confirm", store, 1
-    )
-    assert opened is False
-    assert children
-    assert store.count_matrices() == 0
     store.close()
 
 

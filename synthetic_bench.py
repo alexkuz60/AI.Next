@@ -84,7 +84,6 @@ def evaluate_series(series: SynthSeries, window: int, order: int = 1) -> dict[st
     n = series.archive.size
 
     # 1. Trajectory Decision (selective prediction)
-    dec_total = len(traj.decisions)
     dec_active = 0
     dec_h1 = 0
     dec_any3 = 0

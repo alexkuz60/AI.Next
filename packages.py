@@ -82,6 +82,7 @@ def compute_payload(job: PackageJob) -> MatrixPayload:
         job.deep_mode,
         marker_resolver=None,
         with_fft=False,
+        with_prognosis=True,
     )
     occurrences = []
     for occ in core.marker_occurrences:

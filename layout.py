@@ -286,12 +286,28 @@ def build_layout(
         id="id-but-recalc",
     )
 
-    but_view_3d = dmc.ActionIcon(
-        DashIconify(icon="mage:box-3d-scan"),
-        color="green",
-        variant="filled",
-        n_clicks=0,
-        id="id-but-view-3d",
+    but_wiki = dmc.Anchor(
+        "Вики",
+        id="id-but-wiki",
+        href="/assets/wiki.html",
+        target="_blank",
+        anchorProps={"rel": "noopener"},
+        **{"aria-label": "Открыть справочник XaosLab в новой вкладке"},
+        size="sm",
+        fw=700,
+        px=10,
+        py=4,
+        style={
+            "display": "inline-flex",
+            "alignItems": "center",
+            "borderRadius": "6px",
+            "background": "#3b5bdb",
+            "border": "1px solid rgba(255, 255, 255, 0.22)",
+            "color": "#ffffff",
+            "textDecoration": "none",
+            "lineHeight": "1.1",
+            "letterSpacing": "0.02em",
+        },
     )
 
     app_header = dmc.AppShellHeader(
@@ -345,7 +361,7 @@ def build_layout(
                         span="auto",
                     ),
                     dmc.GridCol(
-                        [dmc.Group([but_view_3d], justify="flex-end")],
+                        [dmc.Group([but_wiki], justify="flex-end")],
                         span="content",
                         offset=2,
                     ),
@@ -361,21 +377,6 @@ def build_layout(
         color="red",
         children="",
         style={"display": "none"},
-    )
-
-    modal_3d = dmc.Modal(
-        id="id-3d-modal",
-        title="3D Surface",
-        size="100%",
-        opened=False,
-        children=[
-            dcc.Graph(id="id-3d-graph", style={"height": "70vh"}),
-            dmc.Group(
-                [dmc.Button("Закрыть", id="id-3d-close", variant="light")],
-                justify="flex-end",
-                mt="sm",
-            ),
-        ],
     )
 
     matrix_panel = dmc.TabsPanel(
@@ -736,7 +737,7 @@ def build_layout(
         mt="xs",
     )
 
-    app_main = dmc.AppShellMain([error_alert, tabs, modal_3d])
+    app_main = dmc.AppShellMain([error_alert, tabs])
 
     return dmc.AppShell(
         [app_header, app_main],
