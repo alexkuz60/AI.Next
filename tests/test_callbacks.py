@@ -456,10 +456,57 @@ def test_handle_hints_returns_cards_or_note() -> None:
     assert children is not None
 
 
-def test_trajectory_outputs_have_six_slots() -> None:
+def test_trajectory_outputs_have_seven_slots() -> None:
     result = cb.handle_trajectories("1", 240, 0, "1", False, None)
     assert len(result) == len(cb.TRAJECTORY_OUTPUTS)
     assert all(item is not None for item in result)
+
+
+def test_trajectory_archive_without_card() -> None:
+    data = np.array([[1, 2], [3, 4], [5, 6]])
+    result = cb.handle_trajectories("1", 240, 0, "1", False, None, data=data, m_size=2)
+    archive = result[cb.TRAJECTORY_OUTPUTS.index("archive")]
+    assert "Order 2" in str(archive)
+    assert "лидер" in str(archive)
+
+
+def test_archive_cut_rows_and_steps() -> None:
+    data = np.array([[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]])
+    rows, columns, styles, col_styles = hd.archive_cut(data, 2, 4, 3, 1, None, 1)
+    assert [title for _, title in columns] == ["№", "Order 1", "Order 2", "Кандидаты"]
+    assert [row["row"] for row in rows] == [2, 3, 4]
+    assert [row["order1"] for row in rows] == [3, 5, 7]
+    assert [row["order2"] for row in rows] == [4, 6, 8]
+    assert [row["next"] for row in rows] == ["", "", ""]
+    assert styles == {(2, index): hd.FRAME_STYLE for index in (1, 2)}
+    assert col_styles == {0: hd.FRAME_STYLE, 3: hd.NEXT_STYLE}
+    assert len(hd.archive_cut(data, 1, 1, 5, 0, None, 1)[0]) == 1
+
+
+def test_archive_cut_next_candidates() -> None:
+    data = np.array([[1, 2], [3, 4], [5, 6]])
+    rows, _, _, _ = hd.archive_cut(data, 1, 3, 2, 0, None, 1, {2: (3, 7), 3: (5,)})
+    assert [row["next"] for row in rows] == ["3, 7", "5"]
+
+
+def test_archive_cut_highlights_tracks() -> None:
+    data = np.array([[1, 2], [3, 4], [5, 6]])
+    card = {
+        "лидер": {"треки": [5]},
+        "решение": {"трек": 6, "кандидаты": [6, 3]},
+    }
+    rows, columns, styles, _ = hd.archive_cut(data, 1, 3, 3, 0, card, 2)
+    assert styles[(2, 1)] == {**hd.FRAME_STYLE, **hd.LEADER_STYLE}
+    assert styles[(1, 1)] == {**hd.FRAME_STYLE, **hd.CANDIDATE_STYLE}
+    assert styles[(2, 2)] == {**hd.FRAME_STYLE, **hd.CANDIDATE_STYLE}
+    assert styles[(0, 2)] == hd.SELECTED_STYLE
+
+
+def test_archive_cut_without_data() -> None:
+    rows, columns, styles, _ = hd.archive_cut(None, 1, 1, 5, 0, None, 1)
+    assert rows == []
+    assert [title for _, title in columns] == ["№", "Order 1", "Order 2", "Order 3", "Order 4", "Кандидаты"]
+    assert styles == {}
 
 
 def test_history_outputs_have_three_slots() -> None:

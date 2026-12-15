@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from layout import dataTable, placeholder, sectionChevron, sectionHeader
+from layout import archiveTable, dataTable, placeholder, sectionChevron, sectionHeader
 
 
 def _rows(table) -> list:
@@ -28,6 +28,25 @@ def test_data_table_rows_follow_columns() -> None:
 def test_data_table_missing_key_is_empty() -> None:
     table = dataTable([{"a": 1}], (("a", "A"), ("b", "B")))
     assert _cells(_rows(table)[0]) == ["1", ""]
+
+
+def test_data_table_cell_styles() -> None:
+    table = dataTable(
+        [{"a": 1, "b": 2}],
+        (("a", "A"), ("b", "B")),
+        cell_styles={(0, 1): {"background": "red"}},
+        col_styles={0: {"color": "gray"}},
+    )
+    cells = _rows(table)[0].children
+    assert cells[0].style == {"color": "gray"}
+    assert cells[1].style == {"background": "red"}
+
+
+def test_archive_table_scrolls() -> None:
+    table = archiveTable([{"a": 1}], (("a", "A"),), max_height=200)
+    assert table.mah == 200
+    assert table.minWidth == "100%"
+    assert _cells(_rows(table.children)[0]) == ["1"]
 
 
 def test_placeholder_is_dimmed_text() -> None:

@@ -113,17 +113,43 @@ def fileInfoCard(
     )
 
 
-def dataTable(rows: Sequence[dict], columns: Sequence[tuple[str, str]]) -> dmc.Table:
-    """Compact table from a list of dicts and (key, title) columns."""
+def dataTable(
+    rows: Sequence[dict],
+    columns: Sequence[tuple[str, str]],
+    cell_styles: dict[tuple[int, int], dict] | None = None,
+    col_styles: dict[int, dict] | None = None,
+) -> dmc.Table:
+    """Compact table from a list of dicts and (key, title) columns.
+
+    ``cell_styles`` maps ``(row, column)`` positions to inline styles and
+    ``col_styles`` maps column positions to styles of their header and cells.
+    """
+    cell_styles = cell_styles or {}
+    col_styles = col_styles or {}
     head = dmc.TableThead(
-        dmc.TableTr([dmc.TableTh(title) for _, title in columns])
+        dmc.TableTr(
+            [
+                dmc.TableTh(title, style=col_styles.get(index))
+                for index, (_, title) in enumerate(columns)
+            ]
+        )
     )
     body = dmc.TableTbody(
         [
             dmc.TableTr(
-                [dmc.TableTd(str(row.get(key, ""))) for key, _ in columns]
+                [
+                    dmc.TableTd(
+                        str(row.get(key, "")),
+                        style=(
+                            None
+                            if not col_styles.get(index) and not cell_styles.get((r, index))
+                            else {**col_styles.get(index, {}), **cell_styles.get((r, index), {})}
+                        ),
+                    )
+                    for index, (key, _) in enumerate(columns)
+                ]
             )
-            for row in rows
+            for r, row in enumerate(rows)
         ]
     )
     return dmc.Table(
@@ -135,6 +161,23 @@ def dataTable(rows: Sequence[dict], columns: Sequence[tuple[str, str]]) -> dmc.T
         verticalSpacing=2,
         horizontalSpacing=4,
         fz=11,
+    )
+
+
+def archiveTable(
+    rows: Sequence[dict],
+    columns: Sequence[tuple[str, str]],
+    cell_styles: dict[tuple[int, int], dict] | None = None,
+    col_styles: dict[int, dict] | None = None,
+    max_height: int = 360,
+) -> dmc.Table:
+    """Archive cut-out table that scrolls inside its column."""
+    table = dataTable(rows, columns, cell_styles, col_styles)
+    return dmc.TableScrollContainer(
+        table,
+        type="native",
+        minWidth="100%",
+        mah=max_height,
     )
 
 
@@ -477,10 +520,68 @@ def build_layout(
                 dmc.Paper(
                     dmc.Stack(
                         [
-                            dmc.Text("Подсказки", size="sm", fw=700),
-                            dmc.Box(
-                                placeholder("Подсказки появятся после пересчёта"),
-                                id="id-hints",
+                            sectionHeader(
+                                "Подсказки · Сценарии и решения · Архив",
+                                "id-but-toggle-cards",
+                            ),
+                            dmc.Collapse(
+                                dmc.Grid(
+                                    [
+                                        dmc.GridCol(
+                                            dmc.Stack(
+                                                [
+                                                    dmc.Text("Подсказки", size="sm", fw=700),
+                                                    dmc.Box(
+                                                        placeholder(
+                                                            "Подсказки появятся после пересчёта"
+                                                        ),
+                                                        id="id-hints",
+                                                    ),
+                                                ],
+                                                gap=4,
+                                            ),
+                                            span=4,
+                                        ),
+                                        dmc.GridCol(
+                                            dmc.Stack(
+                                                [
+                                                    dmc.Text(
+                                                        "Сценарии и отмена", size="sm", fw=700
+                                                    ),
+                                                    dmc.Box(id="id-traj-scenarios"),
+                                                    dmc.Text(
+                                                        "Решение на кадре", size="sm", fw=700
+                                                    ),
+                                                    dmc.Box(id="id-traj-decision"),
+                                                ],
+                                                gap=4,
+                                            ),
+                                            span=4,
+                                        ),
+                                        dmc.GridCol(
+                                            dmc.Stack(
+                                                [
+                                                    dmc.Text(
+                                                        "Архив: H-back и M-size",
+                                                        size="sm",
+                                                        fw=700,
+                                                    ),
+                                                    dmc.Box(
+                                                        placeholder(
+                                                            "Вырезка появится после загрузки файла"
+                                                        ),
+                                                        id="id-traj-archive",
+                                                    ),
+                                                ],
+                                                gap=4,
+                                            ),
+                                            span=4,
+                                        ),
+                                    ],
+                                    gutter="sm",
+                                ),
+                                id="id-cards-collapse",
+                                opened=True,
                             ),
                         ],
                         gap=4,
@@ -527,35 +628,6 @@ def build_layout(
                     ml=5,
                     mr=5,
                     mt="sm",
-                ),
-                dmc.Grid(
-                    [
-                        dmc.GridCol(
-                            dmc.Stack(
-                                [
-                                    dmc.Text("Сценарии и отмена", size="sm", fw=700),
-                                    dmc.Box(id="id-traj-scenarios"),
-                                ],
-                                gap=4,
-                            ),
-                            span=8,
-                        ),
-                        dmc.GridCol(
-                            dmc.Stack(
-                                [
-                                    dmc.Text("Решение на кадре", size="sm", fw=700),
-                                    dmc.Box(id="id-traj-decision"),
-                                ],
-                                gap=4,
-                            ),
-                            span=4,
-                        ),
-                    ],
-                    gutter="sm",
-                    ml=5,
-                    mr=5,
-                    mt="sm",
-                    mb="sm",
                 ),
             ],
             gap="xs",

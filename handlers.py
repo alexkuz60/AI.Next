@@ -20,7 +20,7 @@ import pipeline
 import research_ui as ru
 import trajectory as tj
 import wave_lab as wl
-from layout import dataTable, fileInfoCard, mode_icon, placeholder
+from layout import archiveTable, dataTable, fileInfoCard, mode_icon, placeholder
 from state import CalcCache, FileEntry, FileStore
 
 UPLOAD_OUTPUTS = (
@@ -55,7 +55,7 @@ CLICK_OUTPUTS = ("matrix", "deep", "file_props", "cells")
 NO_UPDATE_13 = (no_update,) * len(UPLOAD_OUTPUTS)
 NO_UPDATE_8 = (no_update,) * len(RECALC_OUTPUTS)
 
-TRAJECTORY_OUTPUTS = ("path", "joint", "comp", "peaks", "scenarios", "decision")
+TRAJECTORY_OUTPUTS = ("path", "joint", "comp", "peaks", "scenarios", "decision", "archive")
 HISTORY_OUTPUTS = ("content", "frames", "frame_value")
 WAVE_OUTPUTS = ("sums", "phase", "disable", "card")
 
@@ -793,6 +793,165 @@ def _empty_figure(title: str) -> object:
     return fig
 
 
+ARCHIVE_COLUMNS = (
+    ("row", "№"),
+    ("order1", "Order 1"),
+    ("order2", "Order 2"),
+    ("order3", "Order 3"),
+    ("order4", "Order 4"),
+    ("next", "Кандидаты"),
+)
+
+LEADER_STYLE = {"background": "rgba(255, 212, 59, 0.35)", "fontWeight": 700}
+CANDIDATE_STYLE = {"background": "rgba(34, 139, 230, 0.35)"}
+SELECTED_STYLE = {"outline": "1px solid #f06595", "outlineOffset": "-1px"}
+FRAME_STYLE = {"background": "rgba(255, 255, 255, 0.08)"}
+NEXT_STYLE = {"color": "rgba(120, 200, 255, 0.95)", "whiteSpace": "nowrap"}
+
+
+def archive_cut(
+    data: np.ndarray | None,
+    order: int,
+    t: int,
+    m_size: int | None,
+    hist_back: int,
+    card: dict | None,
+    track: int,
+    next_map: dict[int, tuple[int, ...]] | None = None,
+) -> tuple[list[dict], list[tuple[str, str]], dict[tuple[int, int], dict], dict[int, dict]]:
+    """Вырезка архива: строка на шаг, колонка на ордер, подсветка треков.
+
+    Значения берутся из загруженного файла (уже с учётом Sorted), поэтому
+    вырезка совпадает с матрицей. Строки — шаги ``t-M+1..t``, первая колонка —
+    номер строки архива, последняя — кандидаты на следующий результат из
+    решения этого шага. Подсветка строится по карточке кадра: лидер — жёлтый
+    фон, кандидаты решения — голубой, выбранный трек — контур.
+    """
+    if data is None or data.size == 0:
+        return [], list(ARCHIVE_COLUMNS), {}, {}
+    rows_count, orders_count = data.shape
+    order = max(1, min(int(order), orders_count))
+    t = max(1, min(int(t), rows_count))
+    size = max(1, min(int(m_size or 1), t))
+    lo = t - size + 1
+    steps = list(range(lo, t + 1))
+    next_map = next_map or {}
+    columns = [
+        ("row", "№"),
+        *((f"order{index}", f"Order {index}") for index in range(1, orders_count + 1)),
+        ("next", "Кандидаты"),
+    ]
+    next_position = len(columns) - 1
+    leaders: set[int] = set()
+    candidates: set[int] = set()
+    if card is not None:
+        leaders = {int(item) for item in card["лидер"]["треки"]}
+        decision = card["решение"]
+        if decision is not None:
+            candidates = {int(item) for item in decision["кандидаты"]}
+            if decision["трек"] is not None:
+                candidates.add(int(decision["трек"]))
+    rows: list[dict] = []
+    styles: dict[tuple[int, int], dict] = {}
+    for position, step in enumerate(steps):
+        rows.append(
+            {
+                "row": step,
+                **{
+                    f"order{index}": int(data[step - 1, index - 1])
+                    for index in range(1, orders_count + 1)
+                },
+                "next": ", ".join(str(item) for item in next_map.get(step, ())),
+            }
+        )
+        for index in range(1, orders_count + 1):
+            value = int(data[step - 1, index - 1])
+            style: dict = {}
+            if value in leaders:
+                style.update(LEADER_STYLE)
+            if value in candidates:
+                style.update(CANDIDATE_STYLE)
+            if value == int(track):
+                style.update(SELECTED_STYLE)
+            if style:
+                styles[(position, index)] = style
+    for index in range(1, orders_count + 1):
+        styles[(len(steps) - 1, index)] = {
+            **FRAME_STYLE,
+            **styles.get((len(steps) - 1, index), {}),
+        }
+    col_styles = {0: FRAME_STYLE, next_position: NEXT_STYLE}
+    return rows, columns, styles, col_styles
+
+
+def next_candidates(
+    conn: sqlite3.Connection,
+    run: ru.RunRef,
+    t: int,
+    m_size: int,
+    hist_back: int,
+    data: np.ndarray | None,
+) -> dict[int, tuple[int, ...]]:
+    """Кандидаты на следующий результат для каждой строки вырезки.
+
+    Для строки шага ``s`` берётся решение кадра ``s`` из журнала, а если его нет —
+    решение префикса архива ``1..s`` (тот же расчёт, что и при сборке журнала).
+    """
+    size = max(1, min(int(m_size), int(t)))
+    steps = list(range(int(t) - size + 1, int(t) + 1))
+    result: dict[int, tuple[int, ...]] = {}
+    for step in steps:
+        try:
+            card = ru.card(conn, run.id, step)
+        except (KeyError, sqlite3.Error):
+            card = None
+        if card is not None and card["решение"] is not None:
+            result[step] = tuple(int(item) for item in card["решение"]["кандидаты"])
+    missing = [step for step in steps if step not in result]
+    archive = _archive(run)
+    if missing and archive is not None and data is not None and data.shape[0] == archive.size:
+        for step in missing:
+            try:
+                card = ru.prefix_card(archive, run.order, run.window, step)
+            except (KeyError, ValueError, IndexError):
+                continue
+            if card["решение"] is not None:
+                result[step] = tuple(int(item) for item in card["решение"]["кандидаты"])
+    return result
+
+
+def _archive_cut(
+    data: np.ndarray | None,
+    order: int,
+    t: int,
+    m_size: int | None,
+    hist_back: int,
+    card: dict | None,
+    track: int,
+    next_map: dict[int, tuple[int, ...]] | None = None,
+) -> object:
+    rows, columns, cell_styles, col_styles = archive_cut(
+        data, order, t, m_size, hist_back, card, track, next_map
+    )
+    if not rows:
+        return placeholder("Вырезка появится после загрузки файла")
+    table = archiveTable(rows, columns, cell_styles, col_styles)
+    legend = dmc.Group(
+        [
+            dmc.Badge("лидер", size="xs", color="yellow", variant="light"),
+            dmc.Badge("кандидаты", size="xs", color="blue", variant="light"),
+            dmc.Badge("выбранный трек", size="xs", color="pink", variant="outline"),
+        ],
+        gap=4,
+    )
+    if card is None:
+        return dmc.Stack(
+            [table, placeholder("Подсветка недоступна: нет карточки кадра")],
+            gap=4,
+        )
+    return dmc.Stack([table, legend], gap=4)
+
+
 def handle_trajectories(
     sel_order: str | None,
     window: int | None,
@@ -801,8 +960,10 @@ def handle_trajectories(
     sorted_flag: bool | None,
     file_props: dict | None,
     span: int = 240,
+    data: np.ndarray | None = None,
+    m_size: int | None = None,
 ) -> tuple:
-    """Графики пути, стыков, конкурентов, пиков, сценарии и решение."""
+    """Графики пути, стыков, конкурентов, пиков, сценарии, решение и вырезка архива."""
     order = int(sel_order or 1)
     win = int(window or config.STARTUP_WINDOW)
     track = int(sel_track or 1)
@@ -818,8 +979,17 @@ def handle_trajectories(
                 peaks=_empty_figure("Пики и ядро"),
                 scenarios=_note(note),
                 decision=_note(note),
+                archive=_archive_cut(
+                    data,
+                    order,
+                    context.t,
+                    m_size,
+                    int(hist_back or 0),
+                    None,
+                    track,
+                ),
             )
-        data = ru.series(
+        series = ru.series(
             context.conn,
             context.run.id,
             max(context.t - int(span) + 1, context.run.window),
@@ -842,9 +1012,9 @@ def handle_trajectories(
         )
         return outputs(
             TRAJECTORY_OUTPUTS,
-            path=ru.fig_path(data, track),
-            joint=ru.fig_joint(data, track),
-            comp=ru.fig_competitors(data),
+            path=ru.fig_path(series, track),
+            joint=ru.fig_joint(series, track),
+            comp=ru.fig_competitors(series),
             peaks=ru.fig_peaks(card),
             scenarios=(
                 dataTable(
@@ -874,6 +1044,23 @@ def handle_trajectories(
                 )
                 if decision_rows
                 else placeholder("Решение на кадре не записано")
+            ),
+            archive=_archive_cut(
+                data,
+                order,
+                context.t,
+                m_size,
+                int(hist_back or 0),
+                card,
+                track,
+                next_candidates(
+                    context.conn,
+                    context.run,
+                    context.t,
+                    int(m_size or 1),
+                    int(hist_back or 0),
+                    data,
+                ),
             ),
         )
     finally:

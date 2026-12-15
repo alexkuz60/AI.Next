@@ -306,12 +306,14 @@ def register_callbacks(
         Output("id-traj-peaks", "figure"),
         Output("id-traj-scenarios", "children"),
         Output("id-traj-decision", "children"),
+        Output("id-traj-archive", "children"),
         Input("id-tabs", "value"),
         Input("id-order-select", "value"),
         Input("id-window-select", "value"),
         Input("id-hist-back", "value"),
         Input("id-track-select", "value"),
         Input("id-switch-sort", "checked"),
+        Input("id-matrix-size", "value"),
         State("id-file-props-store", "data"),
     )
     def update_trajectories(
@@ -321,8 +323,10 @@ def register_callbacks(
         hist_back,
         sel_track,
         sorted_flag,
+        m_size,
         file_props,
     ):
+        entry = store.get((file_props or {}).get("upload_id"))
         return handle_trajectories(
             sel_order,
             window,
@@ -330,7 +334,20 @@ def register_callbacks(
             sel_track,
             sorted_flag,
             file_props,
+            data=None if entry is None else entry.data_for(bool(sorted_flag)),
+            m_size=m_size,
         )
+
+    @app.callback(
+        Output("id-cards-collapse", "opened"),
+        Output("id-but-toggle-cards", "children"),
+        Input("id-but-toggle-cards", "n_clicks"),
+        State("id-cards-collapse", "opened"),
+        prevent_initial_call=True,
+    )
+    def toggle_cards(n_clicks, opened):
+        opened = handle_toggle_section(n_clicks, opened, ctx.triggered_id)
+        return opened, sectionChevron(opened)
 
     @app.callback(
         Output("id-history-content", "children"),
