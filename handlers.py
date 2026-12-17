@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -204,17 +205,19 @@ def _prune_cells(
 ) -> list[list[int]]:
     """Drop picked cells that fall outside the current matrix window."""
     result: list[list[int]] = []
+    seen: set[tuple[int, int]] = set()
     for cell in cells or ():
         try:
             x, deep = int(cell[0]), int(cell[1])
         except (TypeError, ValueError, IndexError):
             continue
-        if (
-            0 <= x < matrix_size
-            and 0 <= deep < deep_count
-            and [x, deep] not in result
-        ):
-            result.append([x, deep])
+        if not (0 <= x < matrix_size and 0 <= deep < deep_count):
+            continue
+        key = (x, deep)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append([x, deep])
     return result
 
 
@@ -291,18 +294,36 @@ class ViewContext:
     archive: tj.Archive | None
 
 
+_ARCHIVE_CACHE: dict[tuple[str, int, int], tj.Archive] = {}
+_ARCHIVE_CACHE_MAX = 4
+
+
 def _archive(run: ru.RunRef | None) -> tj.Archive | None:
+    """Archive of a run, parsed once per file version.
+
+    ``load_archive`` reads and hashes the whole CSV (~77 ms on 7001 rows) and
+    the trajectories tab asks for it twice per callback, so the parsed archive
+    is cached by path, mtime and size.
+    """
     if run is None:
         return None
     path = Path(run.path)
     if not path.is_absolute():
         path = config.BASE_DIR / path
-    if not path.exists():
-        return None
     try:
-        archive = tj.load_archive(path)
-    except (OSError, ValueError):
+        stat = path.stat()
+    except OSError:
         return None
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    archive = _ARCHIVE_CACHE.get(key)
+    if archive is None:
+        try:
+            archive = tj.load_archive(path)
+        except (OSError, ValueError):
+            return None
+        _ARCHIVE_CACHE[key] = archive
+        while len(_ARCHIVE_CACHE) > _ARCHIVE_CACHE_MAX:
+            _ARCHIVE_CACHE.pop(next(iter(_ARCHIVE_CACHE)))
     return archive if archive.checksum == run.checksum else None
 
 
@@ -443,8 +464,9 @@ def handle_upload(
         return NO_UPDATE_13
 
     try:
-        csv_arr, matrix_max, max_order = ld.readFileContent(contents, bool(sorted_flag))
-        checksum = ld.contentChecksum(contents)
+        csv_arr, matrix_max, max_order, checksum = ld.readFileContentWithChecksum(
+            contents, bool(sorted_flag)
+        )
         h_back = config.STARTUP_HIST_BACK
         matrix_size = min(config.STARTUP_MATRIX_SIZE, matrix_max - h_back)
         if matrix_size < 2:
@@ -896,27 +918,39 @@ def next_candidates(
 
     Для строки шага ``s`` берётся решение кадра ``s`` из журнала, а если его нет —
     решение префикса архива ``1..s`` (тот же расчёт, что и при сборке журнала).
+
+    Решения читаются одним запросом на весь отрезок: раньше на каждый шаг
+    вызывался :func:`research_ui.card`, а он делает шесть запросов, то есть
+    ~1700 запросов ради одной колонки.  Префиксный расчёт выполняется один раз
+    на весь архив, а не по разу на каждый недостающий шаг.
     """
     size = max(1, min(int(m_size), int(t)))
     steps = list(range(int(t) - size + 1, int(t) + 1))
     result: dict[int, tuple[int, ...]] = {}
-    for step in steps:
-        try:
-            card = ru.card(conn, run.id, step)
-        except (KeyError, sqlite3.Error):
-            card = None
-        if card is not None and card["решение"] is not None:
-            result[step] = tuple(int(item) for item in card["решение"]["кандидаты"])
+    rows = conn.execute(
+        """
+        SELECT d.t, d.candidates FROM decisions AS d
+        JOIN frames AS f ON f.run_id = d.run_id AND f.t = d.t
+        WHERE d.run_id = ? AND d.t BETWEEN ? AND ?
+        ORDER BY d.t
+        """,
+        (run.id, steps[0], steps[-1]),
+    ).fetchall()
+    for row in rows:
+        result[int(row["t"])] = tuple(int(item) for item in json.loads(row["candidates"]))
+
     missing = [step for step in steps if step not in result]
     archive = _archive(run)
     if missing and archive is not None and data is not None and data.shape[0] == archive.size:
+        analyzed = tj.analyze(archive, run.order, run.window)
         for step in missing:
             try:
-                card = ru.prefix_card(archive, run.order, run.window, step)
+                state = tj.state_at(analyzed, step)
             except (KeyError, ValueError, IndexError):
                 continue
-            if card["решение"] is not None:
-                result[step] = tuple(int(item) for item in card["решение"]["кандидаты"])
+            decision = state["решение"]
+            if decision is not None:
+                result[step] = tuple(int(item) for item in decision["кандидаты"])
     return result
 
 

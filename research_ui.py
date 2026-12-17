@@ -65,9 +65,38 @@ def connect(path: str | Path = config.TRAJECTORY_DB) -> sqlite3.Connection | Non
     return conn
 
 
+_RUNS_CACHE: dict[tuple[str, int, int], list[RunRef]] = {}
+_RUNS_CACHE_MAX = 4
+
+
+def _cache_key(conn: sqlite3.Connection) -> tuple[str, int, int] | None:
+    """Identity of the journal file: path plus its mtime and size.
+
+    The key changes as soon as the builder writes to the database, so a cached
+    run list can never outlive the file it was read from.
+    """
+    try:
+        row = conn.execute("PRAGMA database_list").fetchone()
+    except sqlite3.Error:
+        return None
+    path = str(row[2]) if row is not None and row[2] else ""
+    if not path:
+        return None
+    try:
+        stat = Path(path).stat()
+    except OSError:
+        return None
+    return (path, stat.st_mtime_ns, stat.st_size)
+
+
 def runs(conn: sqlite3.Connection | None) -> list[RunRef]:
     if conn is None:
         return []
+    key = _cache_key(conn)
+    if key is not None:
+        cached = _RUNS_CACHE.get(key)
+        if cached is not None:
+            return cached
     try:
         rows = conn.execute(
             """
@@ -79,7 +108,7 @@ def runs(conn: sqlite3.Connection | None) -> list[RunRef]:
         ).fetchall()
     except sqlite3.Error:
         return []
-    return [
+    result = [
         RunRef(
             id=int(row["id"]),
             order=int(row["order_no"]),
@@ -93,6 +122,11 @@ def runs(conn: sqlite3.Connection | None) -> list[RunRef]:
         )
         for row in rows
     ]
+    if key is not None:
+        _RUNS_CACHE[key] = result
+        while len(_RUNS_CACHE) > _RUNS_CACHE_MAX:
+            _RUNS_CACHE.pop(next(iter(_RUNS_CACHE)))
+    return result
 
 
 def pick_run(
@@ -405,9 +439,8 @@ def trajectory_from_db(conn: sqlite3.Connection, run_id: int, t: int, span: int)
 
 def fig_path(data: dict, track: int) -> go.Figure:
     """Волна всех треков и отмеченные стыки выбранного трека."""
-    fig = go.Figure(layout_template="plotly_dark")
-    for item in data["волна"]:
-        fig.add_scatter(
+    traces = [
+        go.Scatter(
             x=data["t"],
             y=data["волна"][item],
             mode="lines",
@@ -416,12 +449,16 @@ def fig_path(data: dict, track: int) -> go.Figure:
             opacity=0.35 if item != track else 1.0,
             showlegend=False,
         )
-    fig.add_scatter(
-        x=data["t"],
-        y=data["волна"][track],
-        mode="lines",
-        name=f"трек {track}",
-        line=dict(color=COLOR_SELECTED, width=2),
+        for item in data["волна"]
+    ]
+    traces.append(
+        go.Scatter(
+            x=data["t"],
+            y=data["волна"][track],
+            mode="lines",
+            name=f"трек {track}",
+            line=dict(color=COLOR_SELECTED, width=2),
+        )
     )
     joints = [
         (t, value)
@@ -435,130 +472,148 @@ def fig_path(data: dict, track: int) -> go.Figure:
         if depth != prev
     ]
     if joints:
-        fig.add_scatter(
-            x=[item[0] for item in joints],
-            y=[item[1] for item in joints],
-            mode="markers",
-            name="стык глубины",
-            marker=dict(color=COLOR_JOINT, size=8, symbol="diamond"),
+        traces.append(
+            go.Scatter(
+                x=[item[0] for item in joints],
+                y=[item[1] for item in joints],
+                mode="markers",
+                name="стык глубины",
+                marker=dict(color=COLOR_JOINT, size=8, symbol="diamond"),
+            )
         )
-    fig.update_layout(
-        title=dict(text="Путь волны и стыки глубины", x=0.01, y=0.97),
-        height=320,
-        margin=dict(t=50, l=10, r=10, b=10),
-        xaxis=dict(title="t", showgrid=True),
-        yaxis=dict(title="волна", showgrid=True),
-        hovermode="x unified",
-        legend=dict(orientation="h", yanchor="top", y=-0.2, x=0),
+    return go.Figure(
+        data=traces,
+        layout=dict(
+            template="plotly_dark",
+            title=dict(text="Путь волны и стыки глубины", x=0.01, y=0.97),
+            height=320,
+            margin=dict(t=50, l=10, r=10, b=10),
+            xaxis=dict(title="t", showgrid=True),
+            yaxis=dict(title="волна", showgrid=True),
+            hovermode="x unified",
+            legend=dict(orientation="h", yanchor="top", y=-0.2, x=0),
+        ),
     )
-    return fig
 
 
 def fig_joint(data: dict, track: int) -> go.Figure:
     """Изменение поля и эффект смены глубины для выбранного трека."""
-    fig = go.Figure(layout_template="plotly_dark")
-    fig.add_scatter(
-        x=data["t"],
-        y=data["поле"][track],
-        mode="lines",
-        name="поле",
-        line=dict(color=COLOR_FIELD, width=2),
+    return go.Figure(
+        data=[
+            go.Scatter(
+                x=data["t"],
+                y=data["поле"][track],
+                mode="lines",
+                name="поле",
+                line=dict(color=COLOR_FIELD, width=2),
+            ),
+            go.Scatter(
+                x=data["t"],
+                y=data["стык"][track],
+                mode="lines",
+                name="стык",
+                line=dict(color=COLOR_JOINT, width=2, dash="dot"),
+            ),
+            go.Scatter(
+                x=data["t"],
+                y=data["дельта"][track],
+                mode="lines",
+                name="Δ волны",
+                line=dict(color=COLOR_SELECTED, width=1),
+            ),
+        ],
+        layout=dict(
+            template="plotly_dark",
+            title=dict(text=f"Поле и стык трека {track}", x=0.01, y=0.97),
+            height=260,
+            margin=dict(t=50, l=10, r=10, b=10),
+            xaxis=dict(title="t", showgrid=True),
+            yaxis=dict(title="значение", showgrid=True, zeroline=True),
+            hovermode="x unified",
+            legend=dict(orientation="h", yanchor="top", y=-0.25, x=0),
+        ),
     )
-    fig.add_scatter(
-        x=data["t"],
-        y=data["стык"][track],
-        mode="lines",
-        name="стык",
-        line=dict(color=COLOR_JOINT, width=2, dash="dot"),
-    )
-    fig.add_scatter(
-        x=data["t"],
-        y=data["дельта"][track],
-        mode="lines",
-        name="Δ волны",
-        line=dict(color=COLOR_SELECTED, width=1),
-    )
-    fig.update_layout(
-        title=dict(text=f"Поле и стык трека {track}", x=0.01, y=0.97),
-        height=260,
-        margin=dict(t=50, l=10, r=10, b=10),
-        xaxis=dict(title="t", showgrid=True),
-        yaxis=dict(title="значение", showgrid=True, zeroline=True),
-        hovermode="x unified",
-        legend=dict(orientation="h", yanchor="top", y=-0.25, x=0),
-    )
-    return fig
 
 
 def fig_competitors(data: dict) -> go.Figure:
     """Волна лидера, встречная волна и отрыв."""
-    fig = go.Figure(layout_template="plotly_dark")
-    fig.add_scatter(
-        x=data["t"],
-        y=data["лидер_волна"],
-        mode="lines",
-        name="лидер",
-        line=dict(color=COLOR_SELECTED, width=2),
+    return go.Figure(
+        data=[
+            go.Scatter(
+                x=data["t"],
+                y=data["лидер_волна"],
+                mode="lines",
+                name="лидер",
+                line=dict(color=COLOR_SELECTED, width=2),
+            ),
+            go.Scatter(
+                x=data["t"],
+                y=data["соперник"],
+                mode="lines",
+                name="соперник",
+                line=dict(color=COLOR_RIVAL, width=1, dash="dot"),
+            ),
+            go.Scatter(
+                x=data["t"],
+                y=data["отрыв"],
+                mode="lines",
+                name="отрыв",
+                yaxis="y2",
+                line=dict(color=COLOR_FIELD, width=1),
+            ),
+        ],
+        layout=dict(
+            template="plotly_dark",
+            title=dict(text="Конкуренты и отрыв", x=0.01, y=0.97),
+            height=260,
+            margin=dict(t=50, l=10, r=10, b=10),
+            xaxis=dict(title="t", showgrid=True),
+            yaxis=dict(title="волна", showgrid=True),
+            yaxis2=dict(title="отрыв", overlaying="y", side="right", showgrid=False),
+            hovermode="x unified",
+            legend=dict(orientation="h", yanchor="top", y=-0.25, x=0),
+        ),
     )
-    fig.add_scatter(
-        x=data["t"],
-        y=data["соперник"],
-        mode="lines",
-        name="соперник",
-        line=dict(color=COLOR_RIVAL, width=1, dash="dot"),
-    )
-    fig.add_scatter(
-        x=data["t"],
-        y=data["отрыв"],
-        mode="lines",
-        name="отрыв",
-        yaxis="y2",
-        line=dict(color=COLOR_FIELD, width=1),
-    )
-    fig.update_layout(
-        title=dict(text="Конкуренты и отрыв", x=0.01, y=0.97),
-        height=260,
-        margin=dict(t=50, l=10, r=10, b=10),
-        xaxis=dict(title="t", showgrid=True),
-        yaxis=dict(title="волна", showgrid=True),
-        yaxis2=dict(title="отрыв", overlaying="y", side="right", showgrid=False),
-        hovermode="x unified",
-        legend=dict(orientation="h", yanchor="top", y=-0.25, x=0),
-    )
-    return fig
 
 
 def fig_peaks(card_data: dict) -> go.Figure:
     """Высоты пиков по глубинам и состав ядра."""
-    fig = go.Figure(layout_template="plotly_dark")
     peaks = card_data["пики"]
+    traces = []
     if peaks:
-        fig.add_bar(
-            x=[peak["depth"] for peak in peaks],
-            y=[peak["height"] for peak in peaks],
-            marker_color=[
-                COLOR_JOINT if peak["parity"] else COLOR_FIELD for peak in peaks
-            ],
-            customdata=[
-                ", ".join(str(track) for track in peak["members"]) for peak in peaks
-            ],
-            hovertemplate="глубина %{x}<br>высота %{y}<br>участники %{customdata}<extra></extra>",
+        traces.append(
+            go.Bar(
+                x=[peak["depth"] for peak in peaks],
+                y=[peak["height"] for peak in peaks],
+                marker_color=[
+                    COLOR_JOINT if peak["parity"] else COLOR_FIELD for peak in peaks
+                ],
+                customdata=[
+                    ", ".join(str(track) for track in peak["members"]) for peak in peaks
+                ],
+                hovertemplate=(
+                    "глубина %{x}<br>высота %{y}<br>участники %{customdata}<extra></extra>"
+                ),
+            )
         )
     core = card_data["лидер"]["ядро"]
-    fig.update_layout(
-        title=dict(
-            text=f"Пики и ядро t={card_data['t']}: "
-            + (", ".join(str(track) for track in core) if core else "нет"),
-            x=0.01,
-            y=0.97,
+    return go.Figure(
+        data=traces,
+        layout=dict(
+            template="plotly_dark",
+            title=dict(
+                text=f"Пики и ядро t={card_data['t']}: "
+                + (", ".join(str(track) for track in core) if core else "нет"),
+                x=0.01,
+                y=0.97,
+            ),
+            height=260,
+            margin=dict(t=50, l=10, r=10, b=10),
+            xaxis=dict(title="глубина", showgrid=True),
+            yaxis=dict(title="высота", showgrid=True),
+            showlegend=False,
         ),
-        height=260,
-        margin=dict(t=50, l=10, r=10, b=10),
-        xaxis=dict(title="глубина", showgrid=True),
-        yaxis=dict(title="высота", showgrid=True),
-        showlegend=False,
     )
-    return fig
 
 
 def fig_sums(data: dict) -> go.Figure:
@@ -577,78 +632,88 @@ def fig_sums(data: dict) -> go.Figure:
         positive.append(plus)
         negative.append(minus)
     total = [left + right for left, right in zip(positive, negative, strict=True)]
-    fig = go.Figure(layout_template="plotly_dark")
-    fig.add_scatter(
-        x=data["t"],
-        y=positive,
-        mode="lines",
-        name="плюс",
-        line=dict(color=COLOR_FIELD, width=2),
-        fill="tozeroy",
-        fillcolor="rgba(99,199,255,0.15)",
+    return go.Figure(
+        data=[
+            go.Scatter(
+                x=data["t"],
+                y=positive,
+                mode="lines",
+                name="плюс",
+                line=dict(color=COLOR_FIELD, width=2),
+                fill="tozeroy",
+                fillcolor="rgba(99,199,255,0.15)",
+            ),
+            go.Scatter(
+                x=data["t"],
+                y=negative,
+                mode="lines",
+                name="минус",
+                line=dict(color=COLOR_JOINT, width=2),
+                fill="tozeroy",
+                fillcolor="rgba(255,99,132,0.15)",
+            ),
+            go.Scatter(
+                x=data["t"],
+                y=total,
+                mode="lines",
+                name="итого",
+                line=dict(color=COLOR_SELECTED, width=1, dash="dot"),
+            ),
+        ],
+        layout=dict(
+            template="plotly_dark",
+            title=dict(text="Сумма путей: плюс и минус раздельно", x=0.01, y=0.97),
+            height=300,
+            margin=dict(t=50, l=10, r=10, b=10),
+            xaxis=dict(title="t", showgrid=True),
+            yaxis=dict(title="сумма", showgrid=True, zeroline=True),
+            hovermode="x unified",
+            legend=dict(orientation="h", yanchor="top", y=-0.22, x=0),
+        ),
     )
-    fig.add_scatter(
-        x=data["t"],
-        y=negative,
-        mode="lines",
-        name="минус",
-        line=dict(color=COLOR_JOINT, width=2),
-        fill="tozeroy",
-        fillcolor="rgba(255,99,132,0.15)",
-    )
-    fig.add_scatter(
-        x=data["t"],
-        y=total,
-        mode="lines",
-        name="итого",
-        line=dict(color=COLOR_SELECTED, width=1, dash="dot"),
-    )
-    fig.update_layout(
-        title=dict(text="Сумма путей: плюс и минус раздельно", x=0.01, y=0.97),
-        height=300,
-        margin=dict(t=50, l=10, r=10, b=10),
-        xaxis=dict(title="t", showgrid=True),
-        yaxis=dict(title="сумма", showgrid=True, zeroline=True),
-        hovermode="x unified",
-        legend=dict(orientation="h", yanchor="top", y=-0.22, x=0),
-    )
-    return fig
 
 
 def fig_phase(projections: dict[int, object]) -> go.Figure:
     """Модуль и локальная фаза проекции по трекам."""
     tracks = sorted(projections)
-    fig = go.Figure(layout_template="plotly_dark")
-    fig.add_bar(
-        x=tracks,
-        y=[projections[track].module for track in tracks],
-        name="модуль",
-        marker_color=[
-            COLOR_SELECTED if projections[track].interpretable else "rgba(120,120,120,0.4)"
-            for track in tracks
+    return go.Figure(
+        data=[
+            go.Bar(
+                x=tracks,
+                y=[projections[track].module for track in tracks],
+                name="модуль",
+                marker_color=[
+                    COLOR_SELECTED
+                    if projections[track].interpretable
+                    else "rgba(120,120,120,0.4)"
+                    for track in tracks
+                ],
+            ),
+            go.Scatter(
+                x=tracks,
+                y=[
+                    projections[track].phase
+                    if projections[track].phase is not None
+                    else None
+                    for track in tracks
+                ],
+                mode="markers",
+                name="фаза",
+                yaxis="y2",
+                marker=dict(color=COLOR_RIVAL, size=9, symbol="diamond"),
+            ),
         ],
+        layout=dict(
+            template="plotly_dark",
+            title=dict(text="Локальная фаза по трекам", x=0.01, y=0.97),
+            height=300,
+            margin=dict(t=50, l=10, r=10, b=10),
+            xaxis=dict(title="трек", showgrid=True),
+            yaxis=dict(title="модуль", showgrid=True),
+            yaxis2=dict(title="фаза, рад", overlaying="y", side="right", showgrid=False),
+            showlegend=False,
+        ),
     )
-    fig.add_scatter(
-        x=tracks,
-        y=[
-            projections[track].phase if projections[track].phase is not None else None
-            for track in tracks
-        ],
-        mode="markers",
-        name="фаза",
-        yaxis="y2",
-        marker=dict(color=COLOR_RIVAL, size=9, symbol="diamond"),
-    )
-    fig.update_layout(
-        title=dict(text="Локальная фаза по трекам", x=0.01, y=0.97),
-        height=300,
-        margin=dict(t=50, l=10, r=10, b=10),
-        xaxis=dict(title="трек", showgrid=True),
-        yaxis=dict(title="модуль", showgrid=True),
-        yaxis2=dict(title="фаза, рад", overlaying="y", side="right", showgrid=False),
-        showlegend=False,
-    )
-    return fig
 
 
 def fig_disable(result: dict) -> go.Figure:

@@ -8,7 +8,6 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from scipy.signal.windows import gaussian
 
 import config
 import libcore as lc
@@ -100,10 +99,25 @@ def readFileContent(content: str, sorted: bool) -> tuple[np.ndarray, int, int]:
     The ``sorted`` argument is kept for callers written before the single
     sorting point; sorting is applied later through :func:`apply_sort`.
     """
-    arr_data = _parse_numeric_csv(_decode_upload(content))
-    matrix_max, max_order = arr_data.shape
-
+    arr_data, matrix_max, max_order, _checksum = readFileContentWithChecksum(
+        content, sorted
+    )
     return arr_data, matrix_max, max_order
+
+
+def readFileContentWithChecksum(
+    content: str, sorted: bool
+) -> tuple[np.ndarray, int, int, str]:
+    """Decode an upload once and return the array, its shape and the checksum.
+
+    The upload path needs both the parsed matrix and the checksum of the same
+    text; decoding the base64 payload twice doubled the work on large files.
+    """
+    text = _decode_upload(content)
+    arr_data = _parse_numeric_csv(text)
+    matrix_max, max_order = arr_data.shape
+    checksum = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return arr_data, matrix_max, max_order, checksum
 
 
 def contentChecksum(content: str) -> str:
@@ -194,12 +208,18 @@ def uploadFileByName(
 # ── FFT helpers ──────────────────────────────────────────────────────────────
 
 def get_fft_window(N: int, window_type: str) -> np.ndarray:
-    """Return a window function array for FFT processing."""
+    """Return a window function array for FFT processing.
+
+    ``scipy`` is imported inside the gaussian branch: it costs ~0.6 s of start
+    time and the default rectangular window never needs it.
+    """
     if window_type == "hamming":
         return np.hamming(N)
     if window_type == "hann":
         return np.hanning(N)
     if window_type == "gaussian":
+        from scipy.signal.windows import gaussian
+
         return gaussian(N, std=0.4 * N)
     return np.ones(N)
 

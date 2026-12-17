@@ -88,8 +88,15 @@ class CalcCache:
         self._max_items = max_items
 
     def put(self, core: CoreResult, key: tuple | None = None) -> str:
+        """Store a core and return its id, refreshing an existing key.
+
+        A repeated key keeps its id so the client store stays valid, but the
+        stored core is replaced: callers pass a ``replace(core, ...)`` with a
+        new ``track_num`` and the cached copy must not keep the old one.
+        """
         if key is not None and key in self._by_key:
             calc_id = self._by_key[key]
+            self._by_id[calc_id] = core
             self._by_id.move_to_end(calc_id)
             return calc_id
 

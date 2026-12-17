@@ -12,6 +12,25 @@ from callbacks import _view_revision, register_callbacks
 from layout import build_layout
 from state import CalcCache, FileEntry, FileStore
 
+INDEX_TEMPLATE = """<!DOCTYPE html>
+<html>
+    <head>
+        {%metas%}
+        <title>{%title%}</title>
+        {%favicon%}
+        {%css%}
+        <link rel="preload" as="script" href="{{plotly_url}}">
+    </head>
+    <body>
+        {%app_entry%}
+        <footer>
+            {%config%}
+            {%scripts%}
+            {%renderer%}
+        </footer>
+    </body>
+</html>"""
+
 
 def create_app() -> Dash:
     """Create and configure the Dash application."""
@@ -91,6 +110,11 @@ def create_app() -> Dash:
         external_stylesheets=dmc.styles.ALL,
         title="Prognosis Ai.Next",
         suppress_callback_exceptions=True,
+    )
+    app.index_string = INDEX_TEMPLATE.replace(
+        "{{plotly_url}}",
+        f"{app.config.requests_pathname_prefix}"
+        "_dash-component-suites/plotly/package_data/plotly.min.js",
     )
 
     app.layout = dmc.MantineProvider(

@@ -558,67 +558,29 @@ def createCombinedSubplot(
     collapsed: Sequence[str] = (),
     zone_labels: Sequence[str] | None = None,
 ) -> go.Figure:
-    """Объединённый subplot: волны/FFT сверху, матрица снизу."""
+    """Объединённый subplot: волны/FFT сверху, матрица снизу.
+
+    Layout собирается одним словарём и передаётся в ``go.Figure``: каждый
+    ``update_layout``/``update_traces`` проходит валидаторы Plotly и копирует
+    вложенные структуры, а их было три подряд на каждую пересборку.
+    """
     x_max = len(diff_waves)
     fft_y = levels_fft[deep]["fft_y"]
     domains = section_layout(DEFAULT_SECTIONS, subplots_balance, collapsed)
     matrix_visible = MATRIX_SECTION.key not in collapsed
 
-    fig = go.Figure()
-    for trace in wave_traces(diff_waves, matrix_waves, fft_y, deep, deep_mode):
-        fig.add_trace(trace)
+    traces = wave_traces(diff_waves, matrix_waves, fft_y, deep, deep_mode)
     for trace in matrix_traces(data_h, calcF, data_f, track, leaps):
         trace.xaxis = MATRIX_SECTION.xaxis
         trace.yaxis = MATRIX_SECTION.yaxis
-        fig.add_trace(trace)
+        traces.append(trace)
 
     # The range slider redraws every trace of its x axis with pixel-sized
     # markers; the leap outlines live on a hidden overlay axis that follows
     # x2 so the slider keeps showing only the matrix and the track.
-    fig.update_traces(xaxis=LEAPS_XAXIS, selector=dict(uid="leaps"))
-
-    fig.update_layout(
-        template="plotly_dark",
-        margin=dict(t=40, l=20, r=20, b=40),
-        legend=dict(
-            yanchor="bottom",
-            y=1.02,
-            xanchor="left",
-            x=0.0,
-            orientation="h",
-        ),
-        coloraxis_showscale=False,
-        uirevision=uirevision,
-        hovermode="x unified",
-        hoversubplots="axis",
-        spikedistance=-1,
-        xaxis=dict(domain=[0, 1], anchor="y", matches="x2", **wave_axis_config()),
-        yaxis=dict(
-            domain=domains[WAVES_SECTION.key],
-            anchor="x",
-            visible=WAVES_SECTION.key not in collapsed,
-            title_text="Wave value",
-            **wave_axis_config(),
-        ),
-        xaxis2=dict(
-            domain=[0, 1],
-            anchor="y2",
-            range=[-1, x_max + 1],
-            autorange=False,
-            rangeslider=dict(visible=matrix_visible, thickness=0.05),
-            **matrix_axis_config(),
-        ),
-        yaxis2=dict(
-            domain=domains[MATRIX_SECTION.key],
-            anchor="x2",
-            autorange="reversed",
-            visible=matrix_visible,
-            title_text="Events deep",
-            title_font=dict(size=16),
-            **matrix_axis_config(),
-        ),
-        xaxis3=dict(anchor="y2", matches="x2", overlaying="x2", visible=False),
-    )
+    for trace in traces:
+        if trace.uid == "leaps":
+            trace.xaxis = LEAPS_XAXIS
 
     shapes, annotations = combined_shapes_annotations(
         diff_waves,
@@ -631,6 +593,51 @@ def createCombinedSubplot(
         titles=section_annotations(DEFAULT_SECTIONS, domains),
         zone_labels=zone_labels,
     )
-    fig.update_layout(shapes=shapes, annotations=annotations)
 
-    return fig
+    return go.Figure(
+        data=traces,
+        layout=dict(
+            template="plotly_dark",
+            margin=dict(t=40, l=20, r=20, b=40),
+            legend=dict(
+                yanchor="bottom",
+                y=1.02,
+                xanchor="left",
+                x=0.0,
+                orientation="h",
+            ),
+            coloraxis_showscale=False,
+            uirevision=uirevision,
+            hovermode="x unified",
+            hoversubplots="axis",
+            spikedistance=-1,
+            xaxis=dict(domain=[0, 1], anchor="y", matches="x2", **wave_axis_config()),
+            yaxis=dict(
+                domain=domains[WAVES_SECTION.key],
+                anchor="x",
+                visible=WAVES_SECTION.key not in collapsed,
+                title_text="Wave value",
+                **wave_axis_config(),
+            ),
+            xaxis2=dict(
+                domain=[0, 1],
+                anchor="y2",
+                range=[-1, x_max + 1],
+                autorange=False,
+                rangeslider=dict(visible=matrix_visible, thickness=0.05),
+                **matrix_axis_config(),
+            ),
+            yaxis2=dict(
+                domain=domains[MATRIX_SECTION.key],
+                anchor="x2",
+                autorange="reversed",
+                visible=matrix_visible,
+                title_text="Events deep",
+                title_font=dict(size=16),
+                **matrix_axis_config(),
+            ),
+            xaxis3=dict(anchor="y2", matches="x2", overlaying="x2", visible=False),
+            shapes=shapes,
+            annotations=annotations,
+        ),
+    )

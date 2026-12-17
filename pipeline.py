@@ -51,6 +51,7 @@ def compute_core(
     with_fft: bool = True,
     off_tracks: Sequence[int] = (),
     with_prognosis: bool = False,
+    with_table: bool = True,
 ) -> CoreResult:
     """Compute all numeric data for one matrix window (no Plotly figures).
 
@@ -58,7 +59,9 @@ def compute_core(
     ``off_tracks`` (1-based) thins the matrix: disabled tracks are dropped
     before every downstream computation.  The marker prognosis is computed when
     a ``marker_resolver`` is supplied or ``with_prognosis`` is set, so the
-    interactive path does not pay for the legacy marker scan.
+    interactive path does not pay for the legacy marker scan.  ``with_table``
+    keeps the legacy marker-name table for the journal builder; the interactive
+    path passes ``False`` because it is ~9x cheaper and the table is unused.
     """
     start = time.perf_counter()
 
@@ -76,7 +79,12 @@ def compute_core(
 
     if marker_resolver is not None or with_prognosis:
         prognosis = ld.matchPrognosis(
-            diff_waves, matrix_levels, leaps_zones, max_nums, marker_resolver
+            diff_waves,
+            matrix_levels,
+            leaps_zones,
+            max_nums,
+            marker_resolver,
+            with_table=with_table,
         )
         chances = prognosis.chances
         homo_chances = ld.homo_chances(

@@ -38,6 +38,19 @@ html, body, #_dash-app-content {
     position: relative;
 }
 
+#id-boot-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    background-color: #141517;
+    transition: opacity 0.25s ease;
+}
+
+#id-boot-overlay.boot-hidden {
+    opacity: 0;
+    pointer-events: none;
+}
+
 .splitter-handle {
     flex: 1;
     width: 8px;

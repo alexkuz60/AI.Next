@@ -492,15 +492,43 @@ def build_layout(
                                 [
                                     sectionHeader("Поле и матрица", "id-but-toggle-graph"),
                                     dmc.Collapse(
-                                        dcc.Loading(
-                                            dcc.Graph(
-                                                figure=fig_matrix,
-                                                id="id-matrix",
-                                                style={"height": "calc(100vh - 180px)"},
-                                                config=GRAPH_CONFIG,
-                                            ),
-                                            type="circle",
-                                            delay_show=300,
+                                        dmc.Box(
+                                            [
+                                                dcc.Loading(
+                                                    dcc.Graph(
+                                                        figure=fig_matrix,
+                                                        id="id-matrix",
+                                                        style={
+                                                            "height": "calc(100vh - 180px)"
+                                                        },
+                                                        config=GRAPH_CONFIG,
+                                                    ),
+                                                    type="circle",
+                                                    delay_show=300,
+                                                ),
+                                                dmc.Stack(
+                                                    [
+                                                        dmc.Loader(size="md", type="dots"),
+                                                        dmc.Text(
+                                                            "Готовим матрицу…",
+                                                            size="sm",
+                                                            fw=500,
+                                                        ),
+                                                        dmc.Text(
+                                                            "загрузка библиотек графика",
+                                                            size="xs",
+                                                            c="dimmed",
+                                                            id="id-boot-stage",
+                                                        ),
+                                                    ],
+                                                    id="id-boot-overlay",
+                                                    align="center",
+                                                    justify="center",
+                                                    gap=6,
+                                                ),
+                                            ],
+                                            id="id-matrix-shell",
+                                            style={"position": "relative"},
                                         ),
                                         id="id-graph-collapse",
                                         opened=True,

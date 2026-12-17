@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dash import Dash, Input, Output, State, ctx
+from dash import Dash, Input, Output, State, ctx, no_update
 
 from handlers import (
     CLICK_OUTPUTS,
@@ -29,6 +29,20 @@ from handlers import (
 )
 from layout import sectionChevron
 from state import CalcCache, FileStore
+
+TAB_TRAJECTORIES = "trajectories"
+TAB_HISTORY = "history"
+TAB_WAVE = "wave"
+TAB_OBSERVER = "observer"
+
+
+def _tab_active(tab: str | None, name: str) -> bool:
+    """True when the visible tab is the one this callback feeds.
+
+    Every tab callback listens to ``id-tabs``; without this gate one switch
+    recomputes all four panels, and the trajectories panel alone costs 1.5 s.
+    """
+    return tab == name
 
 __all__ = [
     "CLICK_OUTPUTS",
@@ -326,6 +340,8 @@ def register_callbacks(
         m_size,
         file_props,
     ):
+        if not _tab_active(_tab, TAB_TRAJECTORIES):
+            return (no_update,) * len(TRAJECTORY_OUTPUTS)
         entry = store.get((file_props or {}).get("upload_id"))
         return handle_trajectories(
             sel_order,
@@ -372,6 +388,8 @@ def register_callbacks(
         facts,
         file_props,
     ):
+        if not _tab_active(_tab, TAB_HISTORY):
+            return (no_update,) * len(HISTORY_OUTPUTS)
         return handle_history(
             sel_order,
             window,
@@ -440,6 +458,8 @@ def register_callbacks(
         disable_clicks,
         file_props,
     ):
+        if not _tab_active(_tab, TAB_WAVE):
+            return (no_update,) * len(WAVE_OUTPUTS)
         return handle_wave(
             sel_order,
             window,
@@ -471,6 +491,8 @@ def register_callbacks(
         horizon,
         file_props,
     ):
+        if not _tab_active(_tab, TAB_OBSERVER):
+            return no_update
         return handle_observer(
             sel_order,
             window,
