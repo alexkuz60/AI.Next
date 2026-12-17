@@ -55,6 +55,9 @@ def compute_core(
 ) -> CoreResult:
     """Compute all numeric data for one matrix window (no Plotly figures).
 
+    ``order_data`` is a 1-D window of one order or a 2-D window of the group
+    mode, where every number of a row adds one to its track.
+
     ``with_fft=False`` skips the FFT preparation used only by the wave plot.
     ``off_tracks`` (1-based) thins the matrix: disabled tracks are dropped
     before every downstream computation.  The marker prognosis is computed when

@@ -9,7 +9,7 @@ from pathlib import Path
 import dash_mantine_components as dmc
 import numpy as np
 import plotly.graph_objects as go
-from dash import Patch, no_update
+from dash import Patch, dcc, no_update
 
 import config
 import hints
@@ -21,7 +21,14 @@ import pipeline
 import research_ui as ru
 import trajectory as tj
 import wave_lab as wl
-from layout import archiveTable, dataTable, fileInfoCard, mode_icon, placeholder
+from layout import (
+    GRAPH_CONFIG,
+    archiveTable,
+    dataTable,
+    fileInfoCard,
+    mode_icon,
+    placeholder,
+)
 from state import CalcCache, FileEntry, FileStore
 
 UPLOAD_OUTPUTS = (
@@ -355,12 +362,12 @@ def resolve_view(
     card = None
     if note is None and run is not None:
         if t < int(run.window):
-            note = f"t={t} меньше окна W{int(window)}: кадр не определён"
+            note = f"H-back {int(hist_back)} меньше окна W{int(window)}: кадр не определён"
         else:
             try:
                 card = ru.card(conn, run.id, t)
             except (KeyError, sqlite3.Error) as exc:
-                note = f"Кадр t={t} недоступен: {exc.args[0] if exc.args else exc}"
+                note = f"Кадр H-back {int(hist_back)} недоступен: {exc.args[0] if exc.args else exc}"
     return ViewContext(conn, run, card, t, note, archive)
 
 
@@ -420,7 +427,9 @@ def handle_hints(
         if context.card is None:
             return _note(context.note or "Карточка недоступна")
         return _hint_components(
-            hints.build_hints(context.card, int(sel_track or 1))
+            hints.build_hints(
+                context.card, int(sel_track or 1), int(hist_back or 0)
+            )
         )
     finally:
         _close(context)
@@ -524,6 +533,7 @@ def handle_upload(
             "deep_mode": deep_mode,
             "deep": deep,
             "sorted": bool(sorted_flag),
+            "group": False,
         }
         orders_list = [
             {"label": f"Order {i + 1}", "value": str(i + 1)} for i in range(max_order)
@@ -570,8 +580,14 @@ def handle_recalc(
     store: FileStore,
     calc_cache: CalcCache,
     selected_cells: Sequence[Sequence[int]] | None = None,
+    group: bool | None = None,
 ) -> tuple:
-    """Recalculate the matrix when any window parameter changes."""
+    """Recalculate the matrix when any window parameter changes.
+
+    ``group`` switches the computed core to the whole-row window of every
+    order.  The figure stays per-order: the group core is cached for the
+    package and analysis paths, so the callback returns no figure update.
+    """
     if not triggered_id or not file_props:
         return NO_UPDATE_8
 
@@ -589,7 +605,7 @@ def handle_recalc(
         m_size = max(2, min(int(m_size or 0), rows - h_back))
 
         order = int(sel_order or 1) - 1
-        if not 0 <= order < entry.orders:
+        if order != config.ALL_ORDERS and not 0 <= order < entry.orders:
             raise ValueError("Некорректный номер порядка")
 
         track_num = int(sel_track or 1) - 1
@@ -599,6 +615,52 @@ def handle_recalc(
         balance = min(1.0, max(0.1, float(slider_val or 0.5)))
 
         data = entry.data_for(bool(sorted_flag))
+
+        if group:
+            window = data[h_back: h_back + m_size, :]
+            key = (
+                file_props.get("upload_id"),
+                config.ALL_ORDERS,
+                h_back,
+                m_size,
+                deep_mode,
+                bool(calc_f),
+                bool(sorted_flag),
+            )
+            core = calc_cache.find(key)
+            if core is None:
+                core = pipeline.compute_core(
+                    window,
+                    m_size,
+                    entry.nums,
+                    0,
+                    deep_mode,
+                    bool(calc_f),
+                    with_fft=False,
+                    with_prognosis=True,
+                    with_table=False,
+                )
+                calc_cache.put(core, key=key)
+            win_tracks = ld.winnerTracks(data, h_back, entry.orders)
+            error_text, error_style = _ok()
+            return outputs(
+                RECALC_OUTPUTS,
+                info_card=fileInfoCard(
+                    entry.filename, rows, entry.orders, entry.nums, core.calc_time
+                ),
+                track_data=ld.setTrackList(
+                    0, entry.nums, h_back, None, win_tracks=win_tracks
+                ),
+                error_text=error_text,
+                error_style=error_style,
+                file_props={
+                    **file_props,
+                    "group": True,
+                    "deep": deep,
+                    "sorted": bool(sorted_flag),
+                },
+            )
+
         order_data = data[h_back: h_back + m_size, order]
 
         key = (
@@ -651,6 +713,7 @@ def handle_recalc(
                 matrix=_deep_patch(core, deep, track_num, balance, cells),
                 file_props={
                     **file_props,
+                    "group": False,
                     "deep": deep,
                     "sorted": bool(sorted_flag),
                 },
@@ -680,6 +743,7 @@ def handle_recalc(
             error_style=error_style,
             file_props={
                 **file_props,
+                "group": False,
                 "deep": deep,
                 "sorted": bool(sorted_flag),
             },
@@ -844,7 +908,8 @@ def archive_cut(
     """Вырезка архива: строка на шаг, колонка на ордер, подсветка треков.
 
     Значения берутся из загруженного файла (уже с учётом Sorted), поэтому
-    вырезка совпадает с матрицей. Строки — шаги ``t-M+1..t``, первая колонка —
+    вырезка совпадает с матрицей. Строки — шаги от ``t`` вниз до ``t-M+1``,
+    то есть свежий кадр сверху, первая колонка —
     номер строки архива, последняя — кандидаты на следующий результат из
     решения этого шага. Подсветка строится по карточке кадра: лидер — жёлтый
     фон, кандидаты решения — голубой, выбранный трек — контур.
@@ -853,10 +918,8 @@ def archive_cut(
         return [], list(ARCHIVE_COLUMNS), {}, {}
     rows_count, orders_count = data.shape
     order = max(1, min(int(order), orders_count))
-    t = max(1, min(int(t), rows_count))
-    size = max(1, min(int(m_size or 1), t))
-    lo = t - size + 1
-    steps = list(range(lo, t + 1))
+    start = max(0, int(hist_back))
+    stop = min(rows_count, start + max(1, int(m_size or 1)))
     next_map = next_map or {}
     columns = [
         ("row", "№"),
@@ -875,19 +938,20 @@ def archive_cut(
                 candidates.add(int(decision["трек"]))
     rows: list[dict] = []
     styles: dict[tuple[int, int], dict] = {}
-    for position, step in enumerate(steps):
+    for position, offset in enumerate(range(start, stop)):
+        step = t - position
         rows.append(
             {
-                "row": step,
+                "row": offset,
                 **{
-                    f"order{index}": int(data[step - 1, index - 1])
+                    f"order{index}": int(data[offset, index - 1])
                     for index in range(1, orders_count + 1)
                 },
                 "next": ", ".join(str(item) for item in next_map.get(step, ())),
             }
         )
         for index in range(1, orders_count + 1):
-            value = int(data[step - 1, index - 1])
+            value = int(data[offset, index - 1])
             style: dict = {}
             if value in leaders:
                 style.update(LEADER_STYLE)
@@ -898,9 +962,9 @@ def archive_cut(
             if style:
                 styles[(position, index)] = style
     for index in range(1, orders_count + 1):
-        styles[(len(steps) - 1, index)] = {
+        styles[(0, index)] = {
             **FRAME_STYLE,
-            **styles.get((len(steps) - 1, index), {}),
+            **styles.get((0, index), {}),
         }
     col_styles = {0: FRAME_STYLE, next_position: NEXT_STYLE}
     return rows, columns, styles, col_styles
@@ -954,6 +1018,19 @@ def next_candidates(
     return result
 
 
+def candidate_counts(
+    next_map: dict[int, tuple[int, ...]] | None,
+    steps: Sequence[int],
+) -> dict[int, int]:
+    """Сколько раз каждое число попало в кандидаты на указанных шагах."""
+    counts: dict[int, int] = {}
+    for step in steps:
+        for value in (next_map or {}).get(int(step), ()):
+            number = int(value)
+            counts[number] = counts.get(number, 0) + 1
+    return counts
+
+
 def _archive_cut(
     data: np.ndarray | None,
     order: int,
@@ -978,12 +1055,28 @@ def _archive_cut(
         ],
         gap=4,
     )
+    steps = [int(t) - position for position in range(len(rows))]
+    counts = candidate_counts(next_map, steps)
+    limit = int(data.max()) if data is not None and data.size else max(counts, default=0)
+    histogram = (
+        dcc.Graph(
+            figure=lg.drawCandidateHistogram(counts, limit),
+            config=GRAPH_CONFIG,
+            style={"height": "170px"},
+        )
+        if counts
+        else placeholder("Кандидатов в вырезке нет")
+    )
     if card is None:
         return dmc.Stack(
-            [table, placeholder("Подсветка недоступна: нет карточки кадра")],
+            [
+                table,
+                placeholder("Подсветка недоступна: нет карточки кадра"),
+                histogram,
+            ],
             gap=4,
         )
-    return dmc.Stack([table, legend], gap=4)
+    return dmc.Stack([table, legend, histogram], gap=4)
 
 
 def handle_trajectories(
@@ -1049,7 +1142,7 @@ def handle_trajectories(
             path=ru.fig_path(series, track),
             joint=ru.fig_joint(series, track),
             comp=ru.fig_competitors(series),
-            peaks=ru.fig_peaks(card),
+            peaks=ru.fig_peaks(card, int(hist_back or 0)),
             scenarios=(
                 dataTable(
                     card["сценарии"],
@@ -1129,7 +1222,7 @@ def _history_summary(conn: sqlite3.Connection, run_id: int) -> tuple[list[dict],
     return decisions, hits
 
 
-def _facts(conn: sqlite3.Connection, run_id: int, t: int) -> list[dict]:
+def _facts(conn: sqlite3.Connection, run_id: int, t: int, size: int) -> list[dict]:
     last = conn.execute(
         "SELECT MAX(t) AS last FROM frames WHERE run_id = ?", (run_id,)
     ).fetchone()["last"]
@@ -1144,7 +1237,7 @@ def _facts(conn: sqlite3.Connection, run_id: int, t: int) -> list[dict]:
     return [
         {
             "горизонт": row["horizon"],
-            "t": int(t) + int(row["horizon"]),
+            "H-back": int(size) - (int(t) + int(row["horizon"])),
             "трек": "—" if row["track"] is None else row["track"],
             "созрел": "да" if last is not None and row["available_at"] <= last else "нет",
             "процесс": "—"
@@ -1166,6 +1259,7 @@ def handle_history(
     file_props: dict | None,
     frame_value: str | None,
     facts: dict | None,
+    triggered: str | None = None,
 ) -> tuple:
     """История: решения запуска, сравнение процесса и события, факты h1..3."""
     order = int(sel_order or 1)
@@ -1177,9 +1271,11 @@ def handle_history(
             return outputs(HISTORY_OUTPUTS, content=_note(note), frames=[], frame_value=None)
         conn = context.conn
         run_id = context.run.id
+        rows = context.archive.size if context.archive is not None else context.run.rows
         frames = [
             {
-                "label": f"t={row['t']} · трек {row['track']} · {row['kind']}",
+                "label": f"H-back {int(rows) - int(row['t'])} · трек {row['track']}"
+                f" · {row['kind']}",
                 "value": str(row["t"]),
             }
             for row in conn.execute(
@@ -1193,6 +1289,8 @@ def handle_history(
         ]
         values = {item["value"] for item in frames}
         current = frame_value if frame_value in values else None
+        if triggered != "id-history-frame":
+            current = str(context.t) if str(context.t) in values else None
         decisions, hits = _history_summary(conn, run_id)
         card = context.card
         decision = card["решение"]
@@ -1203,8 +1301,8 @@ def handle_history(
                 children=[
                     dmc.Paper(
                         [
-                            dmc.Text("Кадр", size="xs", c="dimmed"),
-                            dmc.Text(f"t={card['t']}", size="lg", fw=700),
+                            dmc.Text("H-back", size="xs", c="dimmed"),
+                            dmc.Text(str(int(hist_back or 0)), size="lg", fw=700),
                         ],
                         p="sm",
                         radius="md",
@@ -1268,13 +1366,13 @@ def handle_history(
         ]
         if facts and facts.get("open") and int(facts.get("t") or 0) == context.t:
             sections.append(dmc.Text("Открытые факты h1..3", size="sm", fw=700))
-            fact_rows = _facts(conn, run_id, context.t)
+            fact_rows = _facts(conn, run_id, context.t, int(rows))
             sections.append(
                 dataTable(
                     fact_rows,
                     (
                         ("горизонт", "h"),
-                        ("t", "t"),
+                        ("H-back", "H-back"),
                         ("трек", "трек"),
                         ("созрел", "созрел"),
                         ("процесс", "процесс"),
@@ -1389,8 +1487,8 @@ def handle_wave(
         )
         total = wl.path_sum_at(trajectory, context.t)
         lines = [
-            f"t={context.t}: плюс {total.positive}, минус {total.negative}, "
-            f"итого {total.total}",
+            f"H-back {int(hist_back or 0)}: плюс {total.positive}, "
+            f"минус {total.negative}, итого {total.total}",
             f"ячеек {total.cells}, повтор {total.repeated}",
             "кратность: "
             + ", ".join(f"{depth}×{count}" for depth, count in total.multiplicity),
@@ -1472,10 +1570,11 @@ def handle_observer(
         view = observer.ui_observer(
             context.conn, context.run.id, context.t, int(horizon or 1)
         )
+        rows = context.archive.size if context.archive is not None else context.run.rows
         analogues = [
             {
-                "t": item["t"],
-                "созрел": item["созрел"],
+                "H-back": int(rows) - int(item["t"]),
+                "созрел": int(rows) - int(item["созрел"]),
                 "исход": "—" if item["исход"] is None else ("да" if item["исход"] else "нет"),
             }
             for item in view["аналоги"]
@@ -1502,7 +1601,7 @@ def handle_observer(
                 dmc.Text(
                     "Аналоги без будущего: "
                     + (
-                        f"контрпример t={view['контрпример']}"
+                        f"контрпример H-back {int(rows) - int(view['контрпример'])}"
                         if view["контрпример"] is not None
                         else "контрпример не найден"
                     ),
@@ -1511,7 +1610,7 @@ def handle_observer(
                 ),
                 dataTable(
                     analogues,
-                    (("t", "t"), ("созрел", "созрел"), ("исход", "исход")),
+                    (("H-back", "H-back"), ("созрел", "созрел"), ("исход", "исход")),
                 )
                 if analogues
                 else placeholder("Сопоставимых аналогов с созревшим исходом нет"),

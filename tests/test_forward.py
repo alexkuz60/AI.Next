@@ -42,10 +42,22 @@ def test_matrix_metrics_ties_are_deterministic() -> None:
     assert metrics["tie_flag"] == 1
 
 
+def test_matrix_metrics_group_coverage() -> None:
+    chances = [0.05, 0.30, 0.10, 0.55]
+    metrics = forward.matrix_metrics(
+        chances, winner_track=None, top_k=2, winner_tracks=[2, 4, 1]
+    )
+    assert metrics["hit_top_k"] == 1
+    assert metrics["hit_any"] == 1
+    assert metrics["coverage"] == 2
+
+
 def test_matrix_metrics_empty() -> None:
     metrics = forward.matrix_metrics([], winner_track=0)
     assert metrics == {
         "hit_top_k": 0,
+        "hit_any": 0,
+        "coverage": 0,
         "leader_track": -1,
         "leader_gap": 0.0,
         "comochek_size": 0,

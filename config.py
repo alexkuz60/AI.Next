@@ -21,6 +21,10 @@ STARTUP_MATRIX_SIZE = 240
 STARTUP_DEEP = 0
 STARTUP_DEEP_MODE = 0
 STARTUP_SORTED = False
+STARTUP_GROUP = False
+
+# Групповой режим: окно всех ордеров строки, отдельно от ордеров 0..N-1.
+ALL_ORDERS = -1
 
 STARTUP_WINDOW = 240
 WINDOW_CHOICES = (60, 120, 240)

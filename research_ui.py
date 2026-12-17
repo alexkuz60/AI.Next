@@ -576,7 +576,7 @@ def fig_competitors(data: dict) -> go.Figure:
     )
 
 
-def fig_peaks(card_data: dict) -> go.Figure:
+def fig_peaks(card_data: dict, hist_back: int = 0) -> go.Figure:
     """Высоты пиков по глубинам и состав ядра."""
     peaks = card_data["пики"]
     traces = []
@@ -602,7 +602,7 @@ def fig_peaks(card_data: dict) -> go.Figure:
         layout=dict(
             template="plotly_dark",
             title=dict(
-                text=f"Пики и ядро t={card_data['t']}: "
+                text=f"Пики и ядро H-back {int(hist_back)}: "
                 + (", ".join(str(track) for track in core) if core else "нет"),
                 x=0.01,
                 y=0.97,

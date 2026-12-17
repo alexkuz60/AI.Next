@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 
@@ -13,6 +14,36 @@ import libcore as lc
 import libdatas as ld
 import pipeline
 from markers_store import MarkerStore, archive_digest
+
+
+def test_group_targets_roundtrip(tmp_path) -> None:
+    store = MarkerStore(tmp_path / "markers.db")
+    run_id = store.start_run(
+        archive="4x20.csv",
+        order_index=config.ALL_ORDERS,
+        hist_from=10,
+        hist_to=1,
+        matrix_size=240,
+        max_nums=20,
+        orders=4,
+    )
+    saved = store.save_group_targets(
+        run_id,
+        [
+            {
+                "order_index": config.ALL_ORDERS,
+                "hist_back": 10,
+                "horizon": 4,
+                "tracks": [1, 5, 7, 9],
+            }
+        ],
+    )
+
+    assert saved == 1
+    frame = store.load_group_targets(run_id)
+    assert int(frame.loc[0, "horizon"]) == 4
+    assert json.loads(frame.loc[0, "tracks"]) == [1, 5, 7, 9]
+    store.close()
 
 
 def test_resolve_is_stable(tmp_path) -> None:

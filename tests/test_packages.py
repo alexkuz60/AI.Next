@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import collect_markers
+import config
 import packages
 from markers_store import MarkerStore
 
@@ -43,6 +44,34 @@ def test_parallel_package_matches_sequential(
     assert _occurrence_rows(parallel) == _occurrence_rows(sequential)
     sequential.close()
     parallel.close()
+
+
+def test_collect_package_group_matches_single_order(
+    tmp_path, csv_4x20: np.ndarray
+) -> None:
+    store = MarkerStore(tmp_path / "group.db")
+    runs = packages.collect_package(
+        csv_4x20, "4x20.csv", [config.ALL_ORDERS], 3, 1, 200, store, workers=1
+    )
+
+    assert [run.order_index for run in runs] == [config.ALL_ORDERS]
+    assert [run.matrices_saved for run in runs] == [3]
+    assert store.count_matrices() == 3
+
+    targets = store.load_group_targets(runs[0].run_id)
+    assert len(targets) == 3
+    assert set(targets["horizon"]) == {csv_4x20.shape[1]}
+
+    expected = sum(
+        len(set(int(value) for value in csv_4x20[hist_back - 1, :]))
+        for hist_back in (3, 2, 1)
+    )
+    with store._lock:
+        row = store._conn.execute(
+            "SELECT COUNT(*) FROM matrix_tracks WHERE is_winner = 1"
+        ).fetchone()
+    assert int(row[0]) == expected
+    store.close()
 
 
 def test_collect_package_all_orders(tmp_path, csv_4x20: np.ndarray) -> None:

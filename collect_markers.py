@@ -65,6 +65,11 @@ def _parse_args() -> argparse.Namespace:
         help="собрать пакет по всем ордерам архива",
     )
     parser.add_argument(
+        "--group",
+        action="store_true",
+        help="собрать групповой пакет: окно всех ордеров строки",
+    )
+    parser.add_argument(
         "--clear",
         action="store_true",
         help="полностью очистить базу перед сбором",
@@ -102,7 +107,7 @@ def collect_array_with_run(
     if sorted_flag:
         data = ld.apply_sort(data, True)
     rows = data.shape[0]
-    if not 0 <= order_index < data.shape[1]:
+    if order_index != config.ALL_ORDERS and not 0 <= order_index < data.shape[1]:
         raise ValueError(f"Ордер {order_index + 1} вне диапазона 1..{data.shape[1]}")
 
     stride = max(1, int(stride))
@@ -133,15 +138,20 @@ def collect_array_with_run(
         if m_size < 2:
             continue
 
-        order_data = data[hist_back: hist_back + m_size, order_index]
-        win_track = ld.winnerTrack(data, hist_back, order_index)
-        repeated_track = (
-            win_track
-            if win_track is not None
-            and order_data.size
-            and int(order_data[0]) == win_track
-            else None
-        )
+        if order_index == config.ALL_ORDERS:
+            order_data = data[hist_back: hist_back + m_size, :]
+            win_track = None
+            repeated_track = None
+        else:
+            order_data = data[hist_back: hist_back + m_size, order_index]
+            win_track = ld.winnerTrack(data, hist_back, order_index)
+            repeated_track = (
+                win_track
+                if win_track is not None
+                and order_data.size
+                and int(order_data[0]) == win_track
+                else None
+            )
         core = pipeline.compute_core(
             order_data,
             m_size,
@@ -274,11 +284,14 @@ def main() -> None:
         if args.clear:
             store.clear_all()
             print("База очищена, начинаю сбор")
-        if args.workers != 1 or args.all_orders:
+        if args.workers != 1 or args.all_orders or args.group:
             data = ld._load_csv_as_array(args.csv)
-            order_indices = (
-                range(data.shape[1]) if args.all_orders else [args.order - 1]
-            )
+            if args.group:
+                order_indices = [config.ALL_ORDERS]
+            elif args.all_orders:
+                order_indices = range(data.shape[1])
+            else:
+                order_indices = [args.order - 1]
             runs = packages.collect_package(
                 data,
                 _archive_name(args.csv),
@@ -293,8 +306,13 @@ def main() -> None:
                 stride=args.stride,
             )
             for run in runs:
+                label = (
+                    "Все ордера"
+                    if run.order_index == config.ALL_ORDERS
+                    else f"Ордер {run.order_index + 1}"
+                )
                 print(
-                    f"Ордер {run.order_index + 1}: сохранено матриц "
+                    f"{label}: сохранено матриц "
                     f"{run.matrices_saved}, время {run.duration_sec:.2f} сек"
                 )
         else:

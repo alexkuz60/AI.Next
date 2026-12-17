@@ -203,6 +203,7 @@ def build_layout(
     sorted_flag: bool,
     calc_time: float,
     win_track: int | None = None,
+    group: bool = False,
 ) -> dmc.AppShell:
     """Build the full application layout."""
     order_selector = dmc.Select(
@@ -233,6 +234,13 @@ def build_layout(
         labelPosition="left",
         checked=sorted_flag,
         id="id-switch-sort",
+    )
+
+    switch_group = dmc.Checkbox(
+        size="xs",
+        label="Group",
+        checked=group,
+        id="id-switch-group",
     )
 
     matrix_size_input = dmc.NumberInput(
@@ -389,6 +397,7 @@ def build_layout(
                                         id="id-info-card",
                                     ),
                                     switch_sort,
+                                    switch_group,
                                     order_selector,
                                     window_selector,
                                     history_back,

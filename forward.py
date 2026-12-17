@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 import pandas as pd
 
@@ -21,12 +23,15 @@ def matrix_metrics(
     chances: list[float] | np.ndarray,
     winner_track: int | None,
     top_k: int = HOMO_TOP_K,
+    winner_tracks: Sequence[int] = (),
 ) -> dict:
     """Hit in the positive comochek and the leader's gap over the runner-up.
 
-    ``winner_track`` is 1-based.  Only positive chances enter the comochek:
-    a zero-chance track is never counted as a hit, even if ``top_k`` has free
-    slots.  Ties are resolved by track number ascending.
+    ``winner_track`` is 1-based.  ``winner_tracks`` carries the whole row of a
+    group window: ``hit_any`` says whether any of its tracks is in the top-k and
+    ``coverage`` counts how many of them are.  Only positive chances enter the
+    comochek: a zero-chance track is never counted as a hit, even if ``top_k``
+    has free slots.  Ties are resolved by track number ascending.
     """
     values = np.asarray(chances, dtype=float)
     order = np.argsort(-values, kind="stable")
@@ -35,6 +40,8 @@ def matrix_metrics(
     if comochek_size == 0:
         return {
             "hit_top_k": 0,
+            "hit_any": 0,
+            "coverage": 0,
             "leader_track": -1,
             "leader_gap": 0.0,
             "comochek_size": 0,
@@ -42,6 +49,9 @@ def matrix_metrics(
         }
 
     top = {index + 1 for index in positive[: max(0, int(top_k))]}
+    targets = {int(track) for track in winner_tracks if track is not None}
+    if winner_track is not None:
+        targets.add(int(winner_track))
     leader = positive[0]
     leader_value = float(values[leader])
     lower = next(
@@ -56,8 +66,12 @@ def matrix_metrics(
         and 1 <= int(winner_track) <= values.size
     )
     hit = int(valid_winner and int(winner_track) in top)
+    if winner_track is None and targets:
+        hit = int(bool(targets & top))
     return {
         "hit_top_k": hit,
+        "hit_any": int(bool(targets & top)),
+        "coverage": len(targets & top),
         "leader_track": leader + 1,
         "leader_gap": round(leader_value - lower, 6) if lower is not None else 0.0,
         "comochek_size": comochek_size,
@@ -113,6 +127,8 @@ def forward_table(
         "hist_back",
         "winner_track",
         "hit_top_k",
+        "hit_any",
+        "coverage",
         "leader_track",
         "leader_gap",
         "comochek_size",
@@ -126,11 +142,21 @@ def forward_table(
     for row in matrices.itertuples(index=False):
         hist_back = int(row.hist_back)
         order_index = int(row.order_index)
-        order_data = data[hist_back : hist_back + int(matrix_size), order_index]
+        if order_index < 0:
+            order_data = data[hist_back : hist_back + int(matrix_size), :]
+            winners = (
+                sorted({int(value) for value in data[hist_back - 1, :]})
+                if hist_back > 0
+                else []
+            )
+            winner = None
+        else:
+            order_data = data[hist_back : hist_back + int(matrix_size), order_index]
+            winners = []
+            winner = None if pd.isna(row.win_track) else int(row.win_track)
         _, sum_tracks = ld.calcAllTracks(order_data, int(matrix_size), limit)
         chances = _homo_chances(sum_tracks, count=HOMO_MAXIMA)
-        winner = None if pd.isna(row.win_track) else int(row.win_track)
-        metrics = matrix_metrics(chances, winner, top_k)
+        metrics = matrix_metrics(chances, winner, top_k, winner_tracks=winners)
         rows.append(
             {
                 "matrix_id": int(row.matrix_id),
@@ -138,6 +164,8 @@ def forward_table(
                 "hist_back": hist_back,
                 "winner_track": winner,
                 "hit_top_k": metrics["hit_top_k"],
+                "hit_any": metrics["hit_any"],
+                "coverage": metrics["coverage"],
                 "leader_track": metrics["leader_track"],
                 "leader_gap": metrics["leader_gap"],
                 "comochek_size": metrics["comochek_size"],
@@ -151,8 +179,11 @@ def summarize(table: pd.DataFrame) -> pd.DataFrame:
     """Hit-rate, leader gap and comochek size per order."""
     columns = [
         "order_num",
+        "order_label",
         "matrices",
         "hit_rate",
+        "hit_any_rate",
+        "coverage",
         "mean_gap",
         "mean_comochek_size",
         "tie_share",
@@ -164,18 +195,33 @@ def summarize(table: pd.DataFrame) -> pd.DataFrame:
         frame["comochek_size"] = 0
     if "tie_flag" not in frame.columns:
         frame["tie_flag"] = 0
+    if "hit_any" not in frame.columns:
+        frame["hit_any"] = frame.get("hit_top_k", 0)
+    if "coverage" not in frame.columns:
+        frame["coverage"] = frame.get("hit_top_k", 0)
     grouped = frame.groupby("order_index", as_index=False).agg(
         matrices=("matrix_id", "nunique"),
         hits=("hit_top_k", "sum"),
+        any_hits=("hit_any", "sum"),
+        coverage=("coverage", "mean"),
         mean_gap=("leader_gap", "mean"),
         mean_comochek_size=("comochek_size", "mean"),
         ties=("tie_flag", "sum"),
     )
     grouped["hit_rate"] = (100.0 * grouped["hits"] / grouped["matrices"]).round(2)
+    grouped["hit_any_rate"] = (
+        100.0 * grouped["any_hits"] / grouped["matrices"]
+    ).round(2)
+    grouped["coverage"] = grouped["coverage"].round(2)
     grouped["mean_gap"] = grouped["mean_gap"].round(4)
     grouped["mean_comochek_size"] = grouped["mean_comochek_size"].round(2)
     grouped["tie_share"] = (
         100.0 * grouped["ties"] / grouped["matrices"]
     ).round(2)
     grouped["order_num"] = grouped["order_index"] + 1
+    grouped["order_label"] = np.where(
+        grouped["order_index"] < 0,
+        "Все ордера",
+        "Ордер " + grouped["order_num"].astype(str),
+    )
     return grouped[columns].reset_index(drop=True)

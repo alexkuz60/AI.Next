@@ -66,10 +66,35 @@ def _card() -> dict:
 
 
 def test_state_card_uses_one_based_track() -> None:
-    card = hints._state_card(_card(), 2)
+    card = hints._state_card(_card(), 2, 0)
     assert card.title == "Состояние"
     assert any("лидер: 2" in line for line in card.lines)
     assert any("трек 2: глубина 0, волна 4" in line for line in card.lines)
+
+
+def test_state_card_speaks_in_h_back() -> None:
+    card = _card()
+    card["t"] = 7001
+    card["начало"] = 6942
+    lines = hints._state_card(card, 1, 0).lines
+    assert lines[0] == "H-back 0, событие 3, начало окна H-back 59"
+    shifted = hints._state_card(card, 1, 100).lines
+    assert shifted[0] == "H-back 100, событие 3, начало окна H-back 159"
+
+
+def test_scenario_card_rewrites_steps_to_h_back() -> None:
+    card = _card()
+    card["t"] = 7001
+    card["сценарии"] = [
+        {
+            "вид": "обогнали",
+            "трек": 4,
+            "с": 6990,
+            "отмена": "t=6990 волна 4 держится: 3→3",
+        }
+    ]
+    lines = hints._scenario_card(card, 0).lines
+    assert lines == ["обогнали трек 4 с H-back 11: отмена — H-back 11 волна 4 держится: 3→3"]
 
 
 def test_build_hints_returns_all_sections() -> None:

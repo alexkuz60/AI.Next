@@ -199,6 +199,7 @@ def register_callbacks(
         Input("id-slider-balance", "value"),
         Input("id-track-select", "value"),
         Input("id-switch-sort", "checked"),
+        Input("id-switch-group", "checked"),
         Input("id-switch-calc-matrix-f", "checked"),
         Input("id-markov-deep", "value"),
         State("id-file-props-store", "data"),
@@ -213,6 +214,7 @@ def register_callbacks(
         slider_val,
         sel_track,
         sorted_flag,
+        group,
         calc_f,
         deep,
         file_props,
@@ -233,6 +235,7 @@ def register_callbacks(
             store,
             calc_cache,
             selected_cells,
+            group=group,
         )
 
     @app.callback(
@@ -287,18 +290,18 @@ def register_callbacks(
     @app.callback(
         Output("id-hints", "children"),
         Input("id-calc-store", "data"),
+        Input("id-window-select", "value"),
         State("id-file-props-store", "data"),
         State("id-order-select", "value"),
-        State("id-window-select", "value"),
         State("id-hist-back", "value"),
         State("id-track-select", "value"),
         State("id-switch-sort", "checked"),
     )
     def update_hints(
         calc_store,
+        window,
         file_props,
         sel_order,
-        window,
         hist_back,
         sel_track,
         sorted_flag,
@@ -398,6 +401,7 @@ def register_callbacks(
             file_props,
             frame_value,
             facts,
+            ctx.triggered_id,
         )
 
     @app.callback(

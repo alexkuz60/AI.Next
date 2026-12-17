@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 import threading
 from collections.abc import Iterable, Mapping, Sequence
@@ -212,6 +213,18 @@ CREATE TABLE IF NOT EXISTS targets (
 CREATE INDEX IF NOT EXISTS idx_targets_order_x
     ON targets(run_id, order_index, hist_back);
 
+CREATE TABLE IF NOT EXISTS group_targets (
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    hist_back INTEGER NOT NULL,
+    horizon INTEGER NOT NULL,
+    tracks TEXT NOT NULL,
+    PRIMARY KEY (run_id, order_index, hist_back, horizon)
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_targets_order_x
+    ON group_targets(run_id, order_index, hist_back);
+
 CREATE TABLE IF NOT EXISTS mutations (
     id INTEGER PRIMARY KEY,
     run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -337,6 +350,7 @@ class MarkerStore:
         for table in (
             "matrix_state",
             "targets",
+            "group_targets",
             "mutations",
             "zones",
             "anchors",
@@ -1076,7 +1090,7 @@ class MarkerStore:
         order_index: int | None = None,
         order_by: str = "order_index, hist_back DESC",
     ) -> pd.DataFrame:
-        if table not in {"targets", "mutations", "zones", "anchors"}:
+        if table not in {"targets", "group_targets", "mutations", "zones", "anchors"}:
             raise ValueError(f"Неизвестная таблица: {table}")
         clauses: list[str] = []
         params: list[int] = []
@@ -1168,6 +1182,52 @@ class MarkerStore:
             self._conn.commit()
             self._bump_revision()
         return len(rows)
+
+    def save_group_targets(
+        self,
+        run_id: int,
+        targets: Iterable[Mapping[str, object]],
+    ) -> int:
+        """Insert or refresh whole-row targets of a group package."""
+        rows = [
+            (
+                int(run_id),
+                int(target["order_index"]),
+                int(target["hist_back"]),
+                int(target["horizon"]),
+                json.dumps(
+                    [int(track) for track in target["tracks"]],
+                    ensure_ascii=False,
+                ),
+            )
+            for target in targets
+        ]
+        if not rows:
+            return 0
+        with self._lock:
+            self._conn.executemany(
+                """
+                INSERT INTO group_targets
+                    (run_id, order_index, hist_back, horizon, tracks)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, order_index, hist_back, horizon)
+                DO UPDATE SET tracks = excluded.tracks
+                """,
+                rows,
+            )
+            self._conn.commit()
+            self._bump_revision()
+        return len(rows)
+
+    def load_group_targets(
+        self,
+        run_id: int | None = None,
+        order_index: int | None = None,
+    ) -> pd.DataFrame:
+        """Return whole-row targets of group packages."""
+        return self._load_dynamics_rows(
+            "group_targets", run_id, order_index, "order_index, hist_back DESC, horizon"
+        )
 
     def save_mutations(
         self,

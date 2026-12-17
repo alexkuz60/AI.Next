@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+import config
 import libcore as lc
 import libdatas as ld
 import pipeline
@@ -65,15 +66,25 @@ def compute_payload(job: PackageJob) -> MatrixPayload:
     if data is None:
         raise RuntimeError("Воркер не получил архив")
 
-    order_data = data[job.hist_back: job.hist_back + job.matrix_size, job.order_index]
-    win_track = ld.winnerTrack(data, job.hist_back, job.order_index)
-    repeated_track = (
-        win_track
-        if win_track is not None
-        and order_data.size
-        and int(order_data[0]) == win_track
-        else None
-    )
+    if job.order_index < 0:
+        order_data = data[job.hist_back: job.hist_back + job.matrix_size, :]
+        win_track = None
+        win_tracks = ld.winnerTracks(data, job.hist_back, data.shape[1])
+        winners = {int(track) for track in win_tracks if track is not None}
+        first_row = (
+            {int(value) for value in order_data[0]} if order_data.size else set()
+        )
+        repeated_track = None
+    else:
+        order_data = data[job.hist_back: job.hist_back + job.matrix_size, job.order_index]
+        win_track = ld.winnerTrack(data, job.hist_back, job.order_index)
+        winners = {int(win_track)} if win_track is not None else set()
+        first_row = {int(order_data[0])} if order_data.size else set()
+        repeated_track = (
+            win_track
+            if win_track is not None and win_track in first_row
+            else None
+        )
     core = pipeline.compute_core(
         order_data,
         job.matrix_size,
@@ -107,9 +118,9 @@ def compute_payload(job: PackageJob) -> MatrixPayload:
                 track,
                 chance,
                 track_len,
-                int(win_track == track + 1),
+                int((track + 1) in winners),
                 lc.track_freq_class(track_len, int(core.matrix_size)),
-                int(repeated_track is not None and track + 1 == int(repeated_track)),
+                int((track + 1) in first_row and (track + 1) in winners),
             )
         )
     return MatrixPayload(
@@ -172,6 +183,32 @@ def build_jobs(
     return jobs
 
 
+def group_targets(
+    data: np.ndarray,
+    payloads: Sequence[MatrixPayload],
+    orders: int,
+) -> list[dict]:
+    """Whole-row targets of a group package: horizon equals the row width.
+
+    One row of the archive is a batch of ``orders`` events, so the next row is
+    ``orders`` events ahead and its whole set of tracks is the target.
+    """
+    rows = []
+    for payload in payloads:
+        row = int(payload.hist_back) - 1
+        if not 0 <= row < data.shape[0]:
+            continue
+        rows.append(
+            {
+                "order_index": config.ALL_ORDERS,
+                "hist_back": int(payload.hist_back),
+                "horizon": int(orders),
+                "tracks": sorted({int(value) for value in data[row, :]}),
+            }
+        )
+    return rows
+
+
 def _chunk(jobs: Sequence[PackageJob], parts: int) -> list[list[PackageJob]]:
     size = max(1, (len(jobs) + parts - 1) // parts)
     return [list(jobs[start: start + size]) for start in range(0, len(jobs), size)]
@@ -231,7 +268,7 @@ def collect_package(
     rows = int(data.shape[0])
     order_indices = [int(index) for index in order_indices]
     for order_index in order_indices:
-        if not 0 <= order_index < data.shape[1]:
+        if order_index != config.ALL_ORDERS and not 0 <= order_index < data.shape[1]:
             raise ValueError(
                 f"Ордер {order_index + 1} вне диапазона 1..{data.shape[1]}"
             )
@@ -289,6 +326,11 @@ def collect_package(
             orders=orders,
             bulk=bulk,
         )
+        if order_index == config.ALL_ORDERS:
+            store.save_group_targets(
+                run_ids[order_index],
+                group_targets(data, chunk, orders),
+            )
         duration = sum(payload.calc_time for payload in chunk)
         duration += time.perf_counter() - write_start
         store.finish_run(run_ids[order_index], saved, duration)

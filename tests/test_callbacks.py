@@ -54,6 +54,7 @@ def _full_recalc(store: FileStore, cache: CalcCache, props: dict, **overrides) -
         store,
         cache,
         params.get("selected_cells"),
+        group=params.get("group"),
     )
 
 
@@ -98,6 +99,18 @@ def test_upload_rejects_text() -> None:
     assert len(result) == len(cb.UPLOAD_OUTPUTS)
     assert "Не удалось загрузить файл" in result[10]
     assert result[11]["display"] == "block"
+
+
+def test_recalc_group_keeps_figure() -> None:
+    store, cache = FileStore(), CalcCache()
+    props = _upload(store, cache)[2]
+    result = _full_recalc(store, cache, props, hist_back=1, group=True)
+
+    assert result[0] is no_update
+    assert result[1] is no_update
+    assert result[6]["group"] is True
+    labels = [item["label"] for item in result[3]]
+    assert sum(label.startswith(ld.WIN_TRACK_ICON) for label in labels) == 2
 
 
 def test_recalc_missing_file() -> None:
@@ -474,19 +487,23 @@ def test_archive_cut_rows_and_steps() -> None:
     data = np.array([[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]])
     rows, columns, styles, col_styles = hd.archive_cut(data, 2, 4, 3, 1, None, 1)
     assert [title for _, title in columns] == ["№", "Order 1", "Order 2", "Кандидаты"]
-    assert [row["row"] for row in rows] == [2, 3, 4]
+    assert [row["row"] for row in rows] == [1, 2, 3]
     assert [row["order1"] for row in rows] == [3, 5, 7]
     assert [row["order2"] for row in rows] == [4, 6, 8]
+    newest = hd.archive_cut(data, 2, 5, 3, 0, None, 1)[0]
+    assert newest[0]["order2"] == 2
+    assert newest[1:] == rows[:2]
     assert [row["next"] for row in rows] == ["", "", ""]
-    assert styles == {(2, index): hd.FRAME_STYLE for index in (1, 2)}
+    assert styles == {(0, index): hd.FRAME_STYLE for index in (1, 2)}
     assert col_styles == {0: hd.FRAME_STYLE, 3: hd.NEXT_STYLE}
-    assert len(hd.archive_cut(data, 1, 1, 5, 0, None, 1)[0]) == 1
+    assert len(hd.archive_cut(data, 1, 1, 5, 4, None, 1)[0]) == 1
 
 
 def test_archive_cut_next_candidates() -> None:
     data = np.array([[1, 2], [3, 4], [5, 6]])
     rows, _, _, _ = hd.archive_cut(data, 1, 3, 2, 0, None, 1, {2: (3, 7), 3: (5,)})
-    assert [row["next"] for row in rows] == ["3, 7", "5"]
+    assert [(row["row"], row["next"]) for row in rows] == [(0, "5"), (1, "3, 7")]
+    assert rows[0]["order1"] == 1
 
 
 def test_archive_cut_highlights_tracks() -> None:
@@ -499,7 +516,17 @@ def test_archive_cut_highlights_tracks() -> None:
     assert styles[(2, 1)] == {**hd.FRAME_STYLE, **hd.LEADER_STYLE}
     assert styles[(1, 1)] == {**hd.FRAME_STYLE, **hd.CANDIDATE_STYLE}
     assert styles[(2, 2)] == {**hd.FRAME_STYLE, **hd.CANDIDATE_STYLE}
-    assert styles[(0, 2)] == hd.SELECTED_STYLE
+    assert styles[(0, 2)] == {**hd.FRAME_STYLE, **hd.SELECTED_STYLE}
+
+
+def test_archive_cut_candidate_counts() -> None:
+    data = np.arange(1, 13).reshape(6, 2)
+    next_map = {3: (3, 7), 2: (7,), 1: (9,)}
+    rows, _, _, _ = hd.archive_cut(data, 1, 3, 3, 0, None, 1, next_map)
+    steps = [3 - position for position in range(len(rows))]
+    counts = hd.candidate_counts(next_map, steps)
+    assert counts == {3: 1, 7: 2, 9: 1}
+    assert hd.candidate_counts(None, steps) == {}
 
 
 def test_archive_cut_without_data() -> None:
@@ -598,6 +625,34 @@ def test_history_frames_stop_at_current_frame() -> None:
     result = cb.handle_history("1", 240, 1, False, None, None, None)
     assert result[1]
     assert max(int(item["value"]) for item in result[1]) <= run.rows - 1
+
+
+def test_facts_table_speaks_in_h_back() -> None:
+    _ready_run()
+    result = cb.handle_history(
+        "1", 240, 9, False, None, None, {"open": True, "t": 6992}, "id-hist-back"
+    )
+    text = str(result[0])
+    assert "TableTh('H-back')" in text
+    assert "TableTd('8')" in text
+
+
+def test_history_frame_follows_h_back() -> None:
+    _ready_run()
+    stale = cb.handle_history("1", 240, 1, False, None, "281", None, "id-hist-back")
+    assert stale[2] is None
+    kept = cb.handle_history("1", 240, 1, False, None, "281", None, "id-history-frame")
+    assert kept[2] == "281"
+    assert stale[1][0]["label"].startswith("H-back 9 ·")
+
+
+def test_wave_and_observer_speak_in_h_back() -> None:
+    _ready_run()
+    wave = cb.handle_wave("1", 240, 100, False, None, 0.125, 32, [], None)
+    assert "H-back 100: плюс" in str(wave[3])
+    observer = str(cb.handle_observer("1", 240, 9, False, None, "1"))
+    assert "TableTh('H-back')" in observer
+    assert "контрпример H-back" in observer or "контрпример не найден" in observer
 
 
 def test_short_history_reports_note() -> None:

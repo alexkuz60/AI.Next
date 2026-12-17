@@ -136,17 +136,25 @@ def setTrackList(
     hist_back: int,
     win_track: int | None = None,
     off_tracks: Sequence[int] = (),
+    *,
+    win_tracks: Sequence[int | None] = (),
 ) -> list[dict]:
     """Build the track selector dropdown data list, marking the winner track.
+
+    ``win_tracks`` marks several winners at once: the group window has one
+    winner per order, so its row shows four trophies instead of one.
 
     Tracks in ``off_tracks`` (1-based) are disabled: the dropdown dims them and
     does not let them be picked, so the selector matches the thinned matrix.
     """
     win = int(win_track) if win_track is not None else None
+    winners = {int(track) for track in (win_tracks or ()) if track is not None}
+    if win is not None:
+        winners.add(win)
     off = {int(track) for track in (off_tracks or ())}
     return [
         {
-            "label": f"{WIN_TRACK_ICON} Track {i + 1}" if win == i + 1 else f"Track {i + 1}",
+            "label": f"{WIN_TRACK_ICON} Track {i + 1}" if (i + 1) in winners else f"Track {i + 1}",
             "value": str(i + 1),
             "disabled": (i + 1) in off,
         }
@@ -157,7 +165,8 @@ def setTrackList(
 def autoSelectNextTrack(csv_data: np.ndarray, hist_back: int, order: int) -> int:
     """Determine the next track number based on the last row before the matrix window."""
     if hist_back > 0:
-        return int(csv_data[hist_back - 1, order]) - 1
+        column = 0 if int(order) < 0 else int(order)
+        return int(csv_data[hist_back - 1, column]) - 1
     return 0
 
 
@@ -177,6 +186,11 @@ def winnerTrack(
     if row >= csv_data.shape[0]:
         return None
     return int(csv_data[row, order])
+
+
+def winnerTracks(csv_data: np.ndarray, hist_back: int, orders: int) -> list[int | None]:
+    """Winner track of every order in the row before the matrix window."""
+    return [winnerTrack(csv_data, hist_back, index) for index in range(int(orders))]
 
 
 def uploadFileByName(
@@ -281,6 +295,11 @@ def calcAllTracks(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Build one-hot and cumulative-sum track matrices.
 
+    ``order_data`` is either a 1-D window of one order or a 2-D window of
+    ``matrix_size`` rows by ``orders`` columns for the group mode: every number
+    of a row adds one to its track, so one row contributes as many events as it
+    has orders.
+
     ``off_tracks`` (1-based) are zeroed before the cumulative sum, so a disabled
     track contributes nothing to the waves.  Their columns stay in place (the
     track numbering must not shift), so everything that bins the depths — the
@@ -288,11 +307,11 @@ def calcAllTracks(
     pile up at deep 0.
     """
     order_data = np.asarray(order_data)
-    if order_data.ndim != 1:
-        raise ValueError("order_data должен быть одномерным")
-    if order_data.size != matrix_size:
+    if order_data.ndim not in (1, 2):
+        raise ValueError("order_data должен быть одномерным или двумерным")
+    if order_data.shape[0] != matrix_size:
         raise ValueError(
-            f"Длина окна {order_data.size} не совпадает с размером матрицы {matrix_size}"
+            f"Длина окна {order_data.shape[0]} не совпадает с размером матрицы {matrix_size}"
         )
     if max_nums < 1:
         raise ValueError("max_nums должен быть положительным")
@@ -300,7 +319,11 @@ def calcAllTracks(
         raise ValueError(f"Значения окна должны быть в диапазоне [1, {max_nums}]")
 
     mark_tracks = np.zeros((matrix_size, max_nums), dtype=np.int32)
-    np.put_along_axis(mark_tracks, (order_data - 1)[:, None], 1, axis=1)
+    if order_data.ndim == 1:
+        np.put_along_axis(mark_tracks, (order_data - 1)[:, None], 1, axis=1)
+    else:
+        rows = np.repeat(np.arange(matrix_size), order_data.shape[1])
+        mark_tracks[rows, (order_data - 1).ravel()] = 1
     off = ~active_tracks(max_nums, off_tracks)
     if off.any():
         mark_tracks[:, off] = 0

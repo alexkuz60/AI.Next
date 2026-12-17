@@ -25,6 +25,26 @@ def test_calc_all_tracks_off_tracks_zero_columns() -> None:
     assert cumulative[-1].tolist() == [2, 0, 1]
 
 
+def test_calc_all_tracks_group_window_adds_every_number() -> None:
+    window = np.array([[1, 2], [2, 3], [1, 3]])
+    mark, cumulative = ld.calcAllTracks(window, 3, 3)
+    assert mark.tolist() == [[1, 1, 0], [0, 1, 1], [1, 0, 1]]
+    assert cumulative[-1].tolist() == [2, 2, 2]
+    assert int(cumulative[-1].sum()) == 6
+
+
+def test_calc_all_tracks_group_rejects_short_window() -> None:
+    with pytest.raises(ValueError, match="Длина окна"):
+        ld.calcAllTracks(np.array([[1, 2], [3, 4]]), 3, 20)
+
+
+def test_set_track_list_marks_several_winners() -> None:
+    data = ld.setTrackList(0, 4, 0, None, win_tracks=[1, 3])
+    assert data[0]["label"] == f"{ld.WIN_TRACK_ICON} Track 1"
+    assert data[2]["label"] == f"{ld.WIN_TRACK_ICON} Track 3"
+    assert data[1]["label"] == "Track 2"
+
+
 def test_active_tracks_mask_ignores_out_of_range() -> None:
     assert ld.active_tracks(4, [2, 9]).tolist() == [True, False, True, True]
     assert ld.active_tracks(3).tolist() == [True, True, True]

@@ -539,6 +539,40 @@ def drawMatrix(
     return fig
 
 
+def drawCandidateHistogram(
+    counts: dict[int, int],
+    max_nums: int,
+) -> go.Figure:
+    """Сколько раз каждое число было кандидатом в вырезке архива."""
+    limit = max(int(max_nums), max(counts, default=0), 1)
+    numbers = list(range(1, limit + 1))
+    values = [int(counts.get(number, 0)) for number in numbers]
+    return go.Figure(
+        data=[
+            go.Bar(
+                x=numbers,
+                y=values,
+                marker_color="rgba(34,139,230,0.75)",
+                hovertemplate="число %{x}: %{y}<extra></extra>",
+                uid="archive-candidates",
+            )
+        ],
+        layout=dict(
+            template="plotly_dark",
+            height=170,
+            margin=dict(l=40, r=10, t=24, b=30),
+            bargap=0.15,
+            showlegend=False,
+            xaxis=dict(title_text="число", dtick=1, tickfont=dict(size=9)),
+            yaxis=dict(
+                title_text="раз",
+                rangemode="tozero",
+                tickfont=dict(size=9),
+            ),
+        ),
+    )
+
+
 def createCombinedSubplot(
     data_h: NDArray[np.floating],
     calcF: bool,
