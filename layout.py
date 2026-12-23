@@ -6,6 +6,7 @@ import dash_mantine_components as dmc
 from dash import dcc, html
 from dash_iconify import DashIconify
 
+import blind
 import config
 import libdatas as ld
 
@@ -183,6 +184,38 @@ def archiveTable(
 
 def placeholder(text: str) -> dmc.Text:
     return dmc.Text(text, size="xs", c="dimmed")
+
+
+def blindChips(nums: int, disabled: bool = False) -> list[dmc.Chip]:
+    """Number chips of the blind tab, locked once the frame is saved."""
+    return [
+        dmc.Chip(str(number), value=str(number), size="xs", disabled=disabled)
+        for number in range(1, int(nums) + 1)
+    ]
+
+
+def blindNumbers(nums: int) -> list[dict]:
+    """Number options of the blind tab: chips and candidates."""
+    return [
+        {"label": str(number), "value": str(number)}
+        for number in range(1, int(nums) + 1)
+    ]
+
+
+def blindSeries(orders: int) -> list[dict]:
+    """Series selector of the blind tab: the whole row or one order."""
+    return [{"label": "Вся строка", "value": "0"}] + [
+        {"label": f"Order {index}", "value": str(index)}
+        for index in range(1, int(orders) + 1)
+    ]
+
+
+def blindTracks(nums: int) -> list[dict]:
+    """Track selector of the blind tab, without winner trophies."""
+    return [
+        {"label": f"Track {number}", "value": str(number)}
+        for number in range(1, int(nums) + 1)
+    ]
 
 
 def build_layout(
@@ -826,6 +859,125 @@ def build_layout(
         value="observer",
     )
 
+    blind_panel = dmc.TabsPanel(
+        dmc.Stack(
+            [
+                dcc.Store(id="id-blind-store", data={}),
+                dcc.Store(id="id-blind-draft", data={"cells": [], "deep": 0}),
+                dcc.Store(id="id-blind-click-store"),
+                dmc.Group(
+                    [
+                        dmc.Text("Кадр не выбран", id="id-blind-progress", size="sm", fw=700),
+                        dmc.Select(
+                            id="id-blind-series",
+                            data=blindSeries(max_order),
+                            value="0",
+                            size="xs",
+                            w=140,
+                            leftSection=DashIconify(icon="icon-park-solid:horizontal-tidy-up"),
+                            allowDeselect=False,
+                        ),
+                        dmc.Select(
+                            id="id-blind-track",
+                            data=blindTracks(max_nums),
+                            value="1",
+                            size="xs",
+                            w=130,
+                            leftSection=DashIconify(icon="bi:bar-chart-steps"),
+                            allowDeselect=False,
+                        ),
+                        dmc.Switch(
+                            size="xs",
+                            label="Прорежённая матрица",
+                            labelPosition="left",
+                            checked=False,
+                            id="id-blind-thin",
+                        ),
+                        dmc.Button(
+                            "Сохранить и открыть тираж",
+                            id="id-but-blind-save",
+                            size="compact-sm",
+                            variant="light",
+                            n_clicks=0,
+                            disabled=True,
+                        ),
+                        dmc.Button(
+                            "Следующий кадр",
+                            id="id-but-blind-next",
+                            size="compact-sm",
+                            variant="light",
+                            n_clicks=0,
+                            disabled=True,
+                        ),
+                    ],
+                    gap="sm",
+                ),
+                dmc.Text(
+                    "Клик по матрице выбирает глубину волн, Ctrl+клик ставит или снимает "
+                    "опорную точку. Номер кадра в архиве скрыт до сохранения.",
+                    size="xs",
+                    c="dimmed",
+                ),
+                dmc.Alert(
+                    id="id-blind-error",
+                    title="Ошибка",
+                    color="red",
+                    children="",
+                    style={"display": "none"},
+                ),
+                dcc.Loading(
+                    dcc.Graph(
+                        id="id-blind-matrix",
+                        style={"height": "calc(100vh - 330px)", "minHeight": "460px"},
+                        config=GRAPH_CONFIG,
+                    ),
+                    type="circle",
+                    delay_show=300,
+                ),
+                dmc.Box(id="id-blind-points"),
+                dmc.Stack(
+                    [
+                        dmc.Text("Исключённые числа", size="sm", fw=700),
+                        dmc.ChipGroup(
+                            dmc.Group(
+                                blindChips(max_nums), id="id-blind-chips", gap=6
+                            ),
+                            id="id-blind-excluded",
+                            multiple=True,
+                            value=[],
+                        ),
+                        dmc.Text(
+                            f"Исключено 0, осталось {max_nums}; "
+                            f"нужно исключить не меньше {blind.min_excluded(max_nums)}",
+                            id="id-blind-count",
+                            size="xs",
+                            c="dimmed",
+                        ),
+                    ],
+                    gap=4,
+                ),
+                dmc.MultiSelect(
+                    id="id-blind-candidates",
+                    data=blindNumbers(max_nums),
+                    value=[],
+                    maxValues=blind.MAX_CANDIDATES,
+                    size="xs",
+                    w=320,
+                    label="Сильные кандидаты (до 3, необязательно)",
+                    clearable=True,
+                    hidePickedOptions=True,
+                    comboboxProps={"withinPortal": False},
+                ),
+                dmc.Box(id="id-blind-result"),
+            ],
+            gap="sm",
+            pt="sm",
+            ml=5,
+            mr=5,
+        ),
+        value="blind",
+    )
+
     tabs = dmc.Tabs(
         [
             dmc.TabsList(
@@ -834,12 +986,14 @@ def build_layout(
                     dmc.TabsTab("История", value="history"),
                     dmc.TabsTab("Волна", value="wave"),
                     dmc.TabsTab("Наблюдатель", value="observer"),
+                    dmc.TabsTab("Слепая разметка", value="blind"),
                 ]
             ),
             matrix_panel,
             history_panel,
             wave_panel,
             observer_panel,
+            blind_panel,
         ],
         value="trajectories",
         id="id-tabs",

@@ -9,6 +9,7 @@ DEFAULT_CSV = CSV_DIR / "4x20.csv"
 DATA_DIR = BASE_DIR / "data"
 TRAJECTORY_DB = Path(os.getenv("TRAJECTORY_DB_PATH", DATA_DIR / "trajectory.db"))
 MARKERS_DB = Path(os.getenv("MARKERS_DB_PATH", DATA_DIR / "markers.db"))
+BLIND_DB = Path(os.getenv("BLIND_DB_PATH", DATA_DIR / "blind.db"))
 
 APP_DEBUG = os.getenv("APP_DEBUG", "false").strip().lower() in {"1", "true", "yes", "on"}
 APP_HOST = os.getenv("APP_HOST", "127.0.0.1")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dash import Dash, Input, Output, State, ctx, no_update
 
+import blind_ui
 from handlers import (
     CLICK_OUTPUTS,
     HISTORY_OUTPUTS,
@@ -34,6 +35,7 @@ TAB_TRAJECTORIES = "trajectories"
 TAB_HISTORY = "history"
 TAB_WAVE = "wave"
 TAB_OBSERVER = "observer"
+TAB_BLIND = "blind"
 
 
 def _tab_active(tab: str | None, name: str) -> bool:
@@ -48,10 +50,12 @@ __all__ = [
     "CLICK_OUTPUTS",
     "HISTORY_OUTPUTS",
     "RECALC_OUTPUTS",
+    "TAB_BLIND",
     "TRAJECTORY_OUTPUTS",
     "UPLOAD_OUTPUTS",
     "WAVE_OUTPUTS",
     "_view_revision",
+    "blind_ui",
     "handle_3d",
     "handle_click",
     "handle_close_3d",
@@ -515,3 +519,141 @@ def register_callbacks(
     )
     def sync_track_options(sel_order, file_props, hist_back):
         return handle_track_options(file_props, hist_back, sel_order, store)
+
+    @app.callback(
+        Output("id-blind-store", "data", allow_duplicate=True),
+        Output("id-blind-draft", "data", allow_duplicate=True),
+        Output("id-blind-series", "data"),
+        Output("id-blind-series", "value"),
+        Output("id-blind-series", "disabled", allow_duplicate=True),
+        Output("id-blind-track", "data"),
+        Output("id-blind-track", "value"),
+        Output("id-blind-chips", "children", allow_duplicate=True),
+        Output("id-blind-excluded", "value"),
+        Output("id-blind-candidates", "value", allow_duplicate=True),
+        Output("id-blind-candidates", "disabled", allow_duplicate=True),
+        Output("id-blind-thin", "checked"),
+        Output("id-blind-result", "children"),
+        Output("id-blind-error", "children", allow_duplicate=True),
+        Output("id-blind-error", "style", allow_duplicate=True),
+        Output("id-but-blind-save", "disabled", allow_duplicate=True),
+        Output("id-but-blind-next", "disabled", allow_duplicate=True),
+        Output("id-blind-progress", "children"),
+        Input("id-tabs", "value"),
+        Input("id-file-props-store", "data"),
+        Input("id-but-blind-next", "n_clicks"),
+        State("id-blind-store", "data"),
+        State("id-blind-series", "value"),
+        State("id-blind-track", "value"),
+        prevent_initial_call=True,
+    )
+    def open_blind(_tab, file_props, _next_clicks, blind_store, series_value, track_value):
+        if not _tab_active(_tab, TAB_BLIND):
+            return (no_update,) * len(blind_ui.OPEN_OUTPUTS)
+        entry = store.get((file_props or {}).get("upload_id"))
+        return blind_ui.handle_open(
+            file_props,
+            blind_store,
+            series_value,
+            track_value,
+            entry,
+            ctx.triggered_id,
+        )
+
+    @app.callback(
+        Output("id-blind-draft", "data", allow_duplicate=True),
+        Output("id-blind-error", "children", allow_duplicate=True),
+        Output("id-blind-error", "style", allow_duplicate=True),
+        Input("id-blind-click-store", "data"),
+        Input("id-blind-series", "value"),
+        State("id-blind-store", "data"),
+        State("id-blind-draft", "data"),
+        State("id-blind-excluded", "value"),
+        State("id-blind-thin", "checked"),
+        State("id-file-props-store", "data"),
+        prevent_initial_call=True,
+    )
+    def blind_click(click_data, series, blind_store, draft, excluded, thin, file_props):
+        entry = store.get((file_props or {}).get("upload_id"))
+        return blind_ui.handle_click(
+            click_data,
+            series,
+            blind_store,
+            draft,
+            excluded,
+            thin,
+            entry,
+            ctx.triggered_id,
+        )
+
+    @app.callback(
+        Output("id-blind-matrix", "figure"),
+        Output("id-blind-points", "children"),
+        Input("id-blind-store", "data"),
+        Input("id-blind-draft", "data"),
+        Input("id-blind-series", "value"),
+        Input("id-blind-excluded", "value"),
+        Input("id-blind-thin", "checked"),
+        Input("id-blind-track", "value"),
+        State("id-file-props-store", "data"),
+    )
+    def blind_figure(blind_store, draft, series, excluded, thin, track, file_props):
+        entry = store.get((file_props or {}).get("upload_id"))
+        return blind_ui.handle_figure(
+            blind_store, draft, series, excluded, thin, track, entry
+        )
+
+    @app.callback(
+        Output("id-blind-count", "children"),
+        Output("id-blind-candidates", "data"),
+        Output("id-blind-candidates", "value", allow_duplicate=True),
+        Input("id-blind-excluded", "value"),
+        State("id-blind-candidates", "value"),
+        State("id-file-props-store", "data"),
+        prevent_initial_call=True,
+    )
+    def blind_count(excluded, candidates, file_props):
+        return blind_ui.handle_count(excluded, candidates, file_props)
+
+    @app.callback(
+        Output("id-blind-store", "data", allow_duplicate=True),
+        Output("id-blind-result", "children", allow_duplicate=True),
+        Output("id-blind-error", "children", allow_duplicate=True),
+        Output("id-blind-error", "style", allow_duplicate=True),
+        Output("id-blind-series", "disabled", allow_duplicate=True),
+        Output("id-blind-chips", "children", allow_duplicate=True),
+        Output("id-blind-candidates", "disabled", allow_duplicate=True),
+        Output("id-but-blind-save", "disabled", allow_duplicate=True),
+        Output("id-but-blind-next", "disabled", allow_duplicate=True),
+        Input("id-but-blind-save", "n_clicks"),
+        State("id-blind-store", "data"),
+        State("id-blind-draft", "data"),
+        State("id-blind-excluded", "value"),
+        State("id-blind-candidates", "value"),
+        State("id-blind-thin", "checked"),
+        State("id-blind-series", "value"),
+        State("id-file-props-store", "data"),
+        prevent_initial_call=True,
+    )
+    def blind_save(
+        n_clicks,
+        blind_store,
+        draft,
+        excluded,
+        candidates,
+        thin,
+        series,
+        file_props,
+    ):
+        entry = store.get((file_props or {}).get("upload_id"))
+        return blind_ui.handle_save(
+            n_clicks,
+            blind_store,
+            draft,
+            excluded,
+            candidates,
+            thin,
+            series,
+            file_props,
+            entry,
+        )

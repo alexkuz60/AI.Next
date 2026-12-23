@@ -30,7 +30,8 @@ html, body, #_dash-app-content {
     z-index: 5;
 }
 
-#id-matrix .nsewdrag[data-subplot="x2y2"] {
+#id-matrix .nsewdrag[data-subplot="x2y2"],
+#id-blind-matrix .nsewdrag[data-subplot="x2y2"] {
     cursor: crosshair !important;
 }
 

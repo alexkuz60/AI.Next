@@ -6,7 +6,7 @@ import app_next
 def test_app_created() -> None:
     assert app_next.app is not None
     assert app_next.app.layout is not None
-    assert len(app_next.app.callback_map) == 17
+    assert len(app_next.app.callback_map) == 22
 
 
 def test_server_exists() -> None:
@@ -15,7 +15,7 @@ def test_server_exists() -> None:
 
 def test_tabs_present() -> None:
     payload = str(app_next.app.layout)
-    for tab in ("Траектории", "История", "Волна", "Наблюдатель"):
+    for tab in ("Траектории", "История", "Волна", "Наблюдатель", "Слепая разметка"):
         assert tab in payload
 
 
@@ -43,6 +43,7 @@ def test_wiki_link_and_page() -> None:
         'id="tab-history"',
         'id="tab-wave"',
         'id="tab-observer"',
+        'id="tab-blind"',
         'id="theory"',
         'id="classifiers"',
         'id="examples"',

@@ -9,11 +9,11 @@
 (function () {
   "use strict";
 
-  var GRAPH_ID = "id-matrix";
+  var GRAPH_IDS = ["id-matrix", "id-blind-matrix"];
   var tries = 0;
 
-  function findGraph() {
-    var root = document.getElementById(GRAPH_ID);
+  function findGraph(id) {
+    var root = document.getElementById(id);
     if (!root) {
       return null;
     }
@@ -50,16 +50,40 @@
   }
 
   function scan() {
-    attach(findGraph());
+    var pending = 0;
+    GRAPH_IDS.forEach(function (id) {
+      var graph = findGraph(id);
+      if (!graph || typeof graph.on !== "function") {
+        pending += 1;
+        return;
+      }
+      attach(graph);
+    });
+    return pending;
   }
 
-  document.addEventListener("DOMContentLoaded", scan);
-  scan();
+  var scheduled = false;
+  function schedule() {
+    if (scheduled) {
+      return;
+    }
+    scheduled = true;
+    window.requestAnimationFrame(function () {
+      scheduled = false;
+      scan();
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", schedule);
+  new MutationObserver(schedule).observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
+  schedule();
 
   var timer = window.setInterval(function () {
-    scan();
-    var graph = findGraph();
-    if ((graph && graph.__cursorSyncLine) || ++tries > 60) {
+    var pending = scan();
+    if (pending === 0 || ++tries > 60) {
       window.clearInterval(timer);
     }
   }, 250);
